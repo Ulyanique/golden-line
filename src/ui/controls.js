@@ -4,7 +4,8 @@ const SHOT_KEYS = { Digit1: 'drone', Digit2: 'trackside', Digit3: 'bridge', Digi
 const SHOT_NAMES = { drone: '1  Drone', trackside: '2  Trackside', bridge: '3  Viaduct', interior: '4  Window seat', tunnel: '5  Tunnel exit' };
 const CLICK_SLOP = 6;   // pixels a press may wander and still count as a click or a tap
 
-export function createControls({ element, hud, onGesture, onSelect, onCab, onDirector, onMute, onLook, isDirector, isPhoto, onPhoto, onLeavePhoto }) {
+export function createControls({ element, hud, onGesture, onSelect, onCab, onDirector, onMute, onLook, isDirector, isPhoto, onPhoto, onLeavePhoto, documentRef = globalThis.document, eventTarget = globalThis }) {
+  const document = documentRef;
   const held = new Set();
   let dragging = false;
   let dragged = 0;
@@ -41,7 +42,7 @@ export function createControls({ element, hud, onGesture, onSelect, onCab, onDir
     }
   }
 
-  addEventListener('keydown', (e) => {
+  eventTarget.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     onGesture();
     if (e.code === 'KeyW' || e.code === 'KeyS') { held.add(e.code); return; }
@@ -55,8 +56,8 @@ export function createControls({ element, hud, onGesture, onSelect, onCab, onDir
     else if (e.code === 'KeyM') { const muted = onMute(); reveal(muted ? 'Sound off' : 'Sound on', 2); }
     else if (SHOT_KEYS[e.code]) { onSelect(SHOT_KEYS[e.code]); syncDirector(); reveal(SHOT_NAMES[SHOT_KEYS[e.code]]); }
   }, listenerOptions);
-  addEventListener('keyup', (e) => held.delete(e.code), listenerOptions);
-  addEventListener('blur', () => { held.clear(); dragging = false; }, listenerOptions);
+  eventTarget.addEventListener('keyup', (e) => held.delete(e.code), listenerOptions);
+  eventTarget.addEventListener('blur', () => { held.clear(); dragging = false; }, listenerOptions);
 
   element.addEventListener('pointerdown', (e) => {
     onGesture();
@@ -64,7 +65,7 @@ export function createControls({ element, hud, onGesture, onSelect, onCab, onDir
     dragging = true; dragged = 0;
     pressedAt = { x: e.clientX, y: e.clientY };
   }, listenerOptions);
-  addEventListener('pointerup', (e) => {
+  eventTarget.addEventListener('pointerup', (e) => {
     if (dragging && dragged < CLICK_SLOP && !isDirector()) {
       // In photo mode a click or a tap is the way back. Otherwise it captures the mouse for free look.
       if (isPhoto?.()) onLeavePhoto?.();
@@ -72,8 +73,8 @@ export function createControls({ element, hud, onGesture, onSelect, onCab, onDir
     }
     dragging = false;
   }, listenerOptions);
-  addEventListener('pointercancel', () => { dragging = false; }, listenerOptions);
-  addEventListener('pointermove', (e) => {
+  eventTarget.addEventListener('pointercancel', () => { dragging = false; }, listenerOptions);
+  eventTarget.addEventListener('pointermove', (e) => {
     const locked = document.pointerLockElement === element;
     if (!dragging && !locked) return;
     if (dragging && pressedAt) dragged = Math.max(dragged, Math.hypot(e.clientX - pressedAt.x, e.clientY - pressedAt.y));

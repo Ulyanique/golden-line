@@ -95,7 +95,8 @@ const MARKUP = `
     <button type="button" class="gl-sound"></button>
   </nav>`;
 
-export function createHud({ enabled, world, read, inCab, topSpeed, trainLength, sound, onGesture }) {
+export function createHud({ enabled, world, read, inCab, topSpeed, trainLength, sound, onGesture, documentRef = globalThis.document, eventTarget = globalThis, matchMediaRef = (query) => globalThis.matchMedia(query) }) {
+  const document = documentRef;
   if (!enabled) return { update() {}, show() {}, setPhoto() {}, togglePhoto() {}, dispose() {}, get photo() { return false; } };
 
   // The way into the cab and out again. It stands apart from the rest of the HUD, which waits a moment
@@ -120,7 +121,7 @@ export function createHud({ enabled, world, read, inCab, topSpeed, trainLength, 
   document.body.appendChild(root);
   const toast = document.createElement('div');
   toast.id = 'gl-toast';
-  toast.textContent = matchMedia('(pointer: coarse)').matches
+  toast.textContent = matchMediaRef('(pointer: coarse)').matches
     ? 'Photo mode  ·  tap to bring the controls back' : 'Photo mode  ·  click, H or Esc brings the controls back';
   document.body.appendChild(toast);
 
@@ -204,7 +205,7 @@ export function createHud({ enabled, world, read, inCab, topSpeed, trainLength, 
     else last = -Infinity;
     wake();
   }
-  addEventListener('pointermove', () => { if (photo) wake(); }, listenerOptions);
+  eventTarget.addEventListener('pointermove', () => { if (photo) wake(); }, listenerOptions);
 
   // A button press is not a drag on the scene, and a focused button must not swallow the ride's keys.
   const press = (button, act) => {
