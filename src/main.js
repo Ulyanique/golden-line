@@ -33,6 +33,7 @@ import { createRideApi } from './app/ride-api.js';
 import { createRideUi } from './app/create-ride-ui.js';
 import { createFrameRunner } from './app/frame-runner.js';
 import { createViewport } from './app/create-viewport.js';
+import { createRideWorld } from './app/create-ride-world.js';
 
 const config = readRideConfig(location.search);
 const HUD = config.hud;
@@ -69,31 +70,15 @@ async function boot() {
   });
   const { scene, camera } = viewport;
 
-  await loader.stage('survey');
-  const textures = createNoiseTextures();
-  const atmosphere = createAtmosphere({ renderer, scene, textures });
-  const lighting = createLighting({ scene, camera, renderer, atmosphere });
-  const post = createPipeline({ renderer, scene, camera });
-  viewport.onResize(() => lighting.cameraChanged());
+  const {
+    textures, atmosphere, lighting, post, tod, world, track, consist, origin, streamer, terrain, context: ctx,
+  } = await createRideWorld({
+    renderer, scene, camera, config, loader, THREE, LAYER, g, horizonVisibility,
+    createNoiseTextures, createAtmosphere, createLighting, createPipeline, createTimeOfDay,
+    createWorld, createConsist, createOrigin, createStreamer, createTerrainMaterial, createTerrainChunks,
+    seed: SEED, params: config.query,
+  });
 
-  const tod = createTimeOfDay({ start: config.startTime, speed: config.daySpeed });
-  atmosphere.apply(tod.params);
-  lighting.apply(tod.params);
-
-  const world = createWorld(SEED);
-  const { track } = world;
-  const consist = createConsist(track);
-  const origin = createOrigin();
-  const streamer = createStreamer(world);
-  const terrainMaterial = createTerrainMaterial({ textures, atmosphere });
-  const terrain = createTerrainChunks({ scene, origin, material: terrainMaterial, trackY: track.Y });
-  streamer.onChunk(terrain);
-
-  const ctx = {
-    THREE, renderer, scene, camera, post, world, consist, origin, streamer, atmosphere, lighting, textures, tod,
-    LAYER, g, horizonVisibility,
-    params: config.query,
-  };
   const { modules, moduleList } = await createWorldModules({
     context: ctx, loader, streamer, log,
     factories: [
