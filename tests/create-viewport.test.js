@@ -48,7 +48,14 @@ test('initializes scene/camera and resizes drawing buffer and projection', () =>
   assert.ok(calls.some((call) => call[0] === 'size' && call[1] === 900 && call[2] === 900));
 
   viewport.dispose();
+  const resizeCallsAtDisposal = calls.length;
+  listeners.get('resize')();
+  viewport.resize();
+  viewport.onResize(() => { throw new Error('disposed viewport must not invoke callbacks'); });
+  assert.equal(calls.length, resizeCallsAtDisposal);
   assert.ok(calls.some(([name, type, same]) => name === 'removeListener' && type === 'resize' && same));
+  viewport.dispose();
+  assert.equal(calls.filter(([name]) => name === 'removeListener').length, 1);
 });
 
 test('allows clearing the post-resize callback without removing resize handling', () => {

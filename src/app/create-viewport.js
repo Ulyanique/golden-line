@@ -10,8 +10,10 @@ export function createViewport({
   const camera = new THREE.PerspectiveCamera(40, size.width / size.height, 0.5, 14000);
   camera.layers.enable(noReflectLayer);
   let onResize = () => {};
+  let disposed = false;
 
   function resize() {
+    if (disposed) return;
     const { width, height } = getSize();
     renderer.setPixelRatio(pixelRatioFor(width, height));
     renderer.setSize(width, height);
@@ -20,6 +22,7 @@ export function createViewport({
   }
 
   const handleResize = () => {
+    if (disposed) return;
     resize();
     onResize();
   };
@@ -30,7 +33,12 @@ export function createViewport({
     scene,
     camera,
     resize,
-    onResize(callback) { onResize = callback || (() => {}); },
-    dispose() { removeListener('resize', handleResize); },
+    onResize(callback) { if (!disposed) onResize = callback || (() => {}); },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      onResize = () => {};
+      removeListener('resize', handleResize);
+    },
   };
 }
