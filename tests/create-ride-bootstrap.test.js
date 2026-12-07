@@ -83,7 +83,9 @@ test('disposes modules, streamer, viewport, and renderer in reverse ownership or
   });
   const boot = await createRideBootstrap(rig.options);
   boot.addCleanup(() => rig.calls.push(['lateCleanup']));
+  assert.equal(boot.signal.aborted, false);
   boot.dispose();
+  assert.equal(boot.signal.aborted, true);
   boot.dispose();
   assert.deepEqual(rig.calls.slice(-7).map(([name]) => name), [
     'lateCleanup', 'moduleDispose', 'streamerDispose', 'viewportDispose', 'canvasRemove', 'animationLoop', 'rendererDispose',

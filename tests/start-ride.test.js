@@ -60,3 +60,21 @@ test('does not reveal or resolve readiness when world streaming fails', async ()
   assert.equal(rig.calls.some(([name]) => name === 'arrive'), false);
   assert.equal(rig.calls.some(([name]) => name === 'hudShow'), false);
 });
+
+test('cancels startup promptly during a pending world wait without revealing the ride', async () => {
+  const controller = new AbortController();
+  let worldWaitStarted;
+  const started = new Promise((resolve) => { worldWaitStarted = resolve; });
+  const rig = makeOptions({
+    signal: controller.signal,
+    waitForWorld: () => {
+      worldWaitStarted();
+      return new Promise(() => {});
+    },
+  });
+  const starting = startRide(rig.options);
+  await started;
+  controller.abort(new Error('test cancellation'));
+  await assert.rejects(starting, /test cancellation/);
+  assert.equal(rig.calls.some(([name]) => name === 'arrive' || name === 'reveal' || name === 'ready'), false);
+});

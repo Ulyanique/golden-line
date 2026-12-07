@@ -11,6 +11,11 @@ export async function createRideBootstrap({
   let renderer;
   let viewport;
   const disposal = createDisposalStack({ onError: (error) => log('[ride] cleanup failed:', error) });
+  const abortController = new AbortController();
+  const dispose = () => {
+    if (!abortController.signal.aborted) abortController.abort(new Error('ride disposed'));
+    disposal.dispose();
+  };
   try {
     await loader.stage('boiler');
     renderer = await createRenderer({ trackTimestamp: config.perf });
@@ -46,9 +51,9 @@ export async function createRideBootstrap({
       onModule: ownModule,
     });
     for (const module of systems.moduleList) ownModule(module);
-    return { renderer, canvas, viewport, scene, camera, ...world, ...systems, dispose: disposal.dispose, addCleanup: disposal.add };
+    return { renderer, canvas, viewport, scene, camera, ...world, ...systems, signal: abortController.signal, dispose, addCleanup: disposal.add };
   } catch (error) {
-    disposal.dispose();
+    dispose();
     throw error;
   }
 }

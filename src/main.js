@@ -52,7 +52,7 @@ async function boot() {
   const startedAt = performance.now();
   const {
     renderer, canvas, viewport, scene, camera, textures, atmosphere, lighting, post, tod,
-    world, track, consist, origin, streamer, terrain, modules, moduleList, dispose, addCleanup,
+    world, track, consist, origin, streamer, terrain, modules, moduleList, dispose, addCleanup, signal,
   } = await createRideBootstrap({
     config, loader, log, document, THREE, LAYER, g, horizonVisibility, pixelRatioFor, seed: SEED,
     createRenderer, createViewport,
@@ -128,7 +128,7 @@ async function boot() {
   await startRide({
     loader, state, track, consist, origin, streamer, waitForWorld, cameraman, camContext,
     step, warmUp, startLoop, nextFrame, canvas, hud, startedAt, now: () => performance.now(),
-    opening: OPENING, presets: PRESETS, config, rideApi, log, onReady: readyResolve,
+    opening: OPENING, presets: PRESETS, config, rideApi, log, onReady: readyResolve, signal,
   });
 }
 
