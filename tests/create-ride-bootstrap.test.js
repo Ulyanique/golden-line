@@ -43,7 +43,10 @@ test('boots renderer, viewport, world, and feature systems in dependency order',
   ]);
   assert.deepEqual(rig.calls[0], ['stage', 'boiler']);
   assert.deepEqual(rig.calls[1], ['renderer', { trackTimestamp: true }]);
-  assert.deepEqual(rig.calls.find(([name]) => name === 'world')[1], {
+  const worldOptions = rig.calls.find(([name]) => name === 'world')[1];
+  assert.equal(typeof worldOptions.onResource, 'function');
+  const { onResource: _onResource, ...worldOptionsWithoutOwnership } = worldOptions;
+  assert.deepEqual(worldOptionsWithoutOwnership, {
     renderer: rig.renderer, scene: rig.viewport.scene, camera: rig.viewport.camera,
     config: rig.config, loader: rig.loader, THREE: rig.options.THREE, LAYER: rig.options.LAYER,
     g: rig.options.g, horizonVisibility: rig.options.horizonVisibility, seed: 88,
@@ -57,10 +60,15 @@ test('boots renderer, viewport, world, and feature systems in dependency order',
 
 test('cleans up renderer and viewport if world-feature initialization fails', async () => {
   const rig = makeOptions({
-    createWorldModulesImpl: async () => { throw new Error('feature failed'); },
+    createWorldModulesImpl: async ({ onModule }) => {
+      onModule({ dispose: () => rig.calls.push(['partialModuleDispose']) }, 'partial');
+      throw new Error('feature failed');
+    },
   });
   await assert.rejects(createRideBootstrap(rig.options), /feature failed/);
-  assert.deepEqual(rig.calls.slice(-3).map(([name]) => name), ['viewportDispose', 'animationLoop', 'rendererDispose']);
+  assert.deepEqual(rig.calls.slice(-4).map(([name]) => name), [
+    'partialModuleDispose', 'viewportDispose', 'animationLoop', 'rendererDispose',
+  ]);
 });
 
 test('disposes modules, streamer, viewport, and renderer in reverse ownership order', async () => {

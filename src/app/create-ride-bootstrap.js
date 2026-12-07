@@ -23,11 +23,17 @@ export async function createRideBootstrap({
     viewport = createViewport({ THREE, renderer, noReflectLayer: LAYER.NO_REFLECT, pixelRatioFor });
     disposal.add(() => viewport.dispose?.());
     const { scene, camera } = viewport;
+    const ownedWorldResources = new Set();
+    const ownWorldResource = (resource) => {
+      if (!resource || ownedWorldResources.has(resource) || typeof resource.dispose !== 'function') return;
+      ownedWorldResources.add(resource);
+      disposal.add(() => resource.dispose());
+    };
     const world = await createRideWorldImpl({
       renderer, scene, camera, config, loader, THREE, LAYER, g, horizonVisibility,
-      seed, params: config.query, ...worldOptions,
+      seed, params: config.query, ...worldOptions, onResource: ownWorldResource,
     });
-    disposal.add(() => world.streamer.dispose?.());
+    for (const resource of [world.textures, world.atmosphere, world.lighting, world.post, world.world, world.consist, world.origin, world.streamer, world.terrainMaterial, world.terrain]) ownWorldResource(resource);
     const ownedModules = new Set();
     const ownModule = (module) => {
       if (ownedModules.has(module)) return;

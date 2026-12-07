@@ -3,24 +3,25 @@ export async function createRideWorld({
   renderer, scene, camera, config, loader, THREE, LAYER, g, horizonVisibility,
   createNoiseTextures, createAtmosphere, createLighting, createPipeline, createTimeOfDay,
   createWorld, createConsist, createOrigin, createStreamer, createTerrainMaterial, createTerrainChunks,
-  seed, params,
+  seed, params, onResource = () => {},
 }) {
   await loader.stage('survey');
-  const textures = createNoiseTextures();
-  const atmosphere = createAtmosphere({ renderer, scene, textures });
-  const lighting = createLighting({ scene, camera, renderer, atmosphere });
-  const post = createPipeline({ renderer, scene, camera });
-  const tod = createTimeOfDay({ start: config.startTime, speed: config.daySpeed });
+  const own = (name, resource) => { onResource(resource, name); return resource; };
+  const textures = own('textures', createNoiseTextures());
+  const atmosphere = own('atmosphere', createAtmosphere({ renderer, scene, textures }));
+  const lighting = own('lighting', createLighting({ scene, camera, renderer, atmosphere }));
+  const post = own('post', createPipeline({ renderer, scene, camera }));
+  const tod = own('tod', createTimeOfDay({ start: config.startTime, speed: config.daySpeed }));
   atmosphere.apply(tod.params);
   lighting.apply(tod.params);
 
-  const world = createWorld(seed);
+  const world = own('world', createWorld(seed));
   const { track } = world;
-  const consist = createConsist(track);
-  const origin = createOrigin();
-  const streamer = createStreamer(world);
-  const terrainMaterial = createTerrainMaterial({ textures, atmosphere });
-  const terrain = createTerrainChunks({ scene, origin, material: terrainMaterial, trackY: track.Y });
+  const consist = own('consist', createConsist(track));
+  const origin = own('origin', createOrigin());
+  const streamer = own('streamer', createStreamer(world));
+  const terrainMaterial = own('terrainMaterial', createTerrainMaterial({ textures, atmosphere }));
+  const terrain = own('terrain', createTerrainChunks({ scene, origin, material: terrainMaterial, trackY: track.Y }));
   streamer.onChunk(terrain);
 
   const context = {

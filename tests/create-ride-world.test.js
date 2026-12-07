@@ -13,9 +13,11 @@ test('assembles shared render/world systems and registers terrain with streaming
   const terrainMaterial = {}, terrain = {};
   const streamer = { onChunk: (value) => calls.push(['onChunk', value]) };
   const params = config.query;
+  const resources = [];
   const result = await createRideWorld({
     renderer, scene, camera, config, loader: { stage: async (name) => calls.push(['stage', name]) },
     THREE, LAYER, g, horizonVisibility, seed: 42, params,
+    onResource: (resource, name) => resources.push([name, resource]),
     createNoiseTextures: () => { calls.push(['noise']); return textures; },
     createAtmosphere: (value) => { calls.push(['atmosphere', value]); return atmosphere; },
     createLighting: (value) => { calls.push(['lighting', value]); return lighting; },
@@ -45,4 +47,7 @@ test('assembles shared render/world systems and registers terrain with streaming
   assert.equal(result.context.tod, tod);
   assert.equal(result.track, track);
   assert.equal(result.terrain, terrain);
+  assert.deepEqual(resources.map(([name]) => name), [
+    'textures', 'atmosphere', 'lighting', 'post', 'tod', 'world', 'consist', 'origin', 'streamer', 'terrainMaterial', 'terrain',
+  ]);
 });
