@@ -8,6 +8,7 @@ test('creates modules in deterministic order and connects chunk/segment streamin
   const chunkHandlers = [];
   const segmentHandlers = [];
   const logs = [];
+  const created = [];
   const calls = [];
   const factories = [
     ['terrainActors', async (received) => {
@@ -31,6 +32,8 @@ test('creates modules in deterministic order and connects chunk/segment streamin
       onSegment: (handler) => segmentHandlers.push(handler),
     },
     log: (message) => logs.push(message),
+    onModule: (module, name) => created.push([name, module]),
+    now: (() => { let time = 0; return () => time += 12.6; })(),
     factories,
   });
 
@@ -38,6 +41,8 @@ test('creates modules in deterministic order and connects chunk/segment streamin
   assert.deepEqual(Object.keys(modules), ['terrainActors', 'waterBodies', 'empty']);
   assert.equal(moduleList.length, 3);
   assert.equal(moduleList[2] instanceof Object, true);
+  assert.deepEqual(created.map(([name]) => name), ['terrainActors', 'waterBodies', 'empty']);
+  assert.deepEqual(logs, ['terrainActors ready in 13 ms', 'waterBodies ready in 13 ms', 'empty ready in 13 ms']);
   assert.equal(chunkHandlers.length, 1);
   assert.equal(segmentHandlers.length, 1);
 
@@ -55,13 +60,18 @@ test('creates modules in deterministic order and connects chunk/segment streamin
 
 test('propagates initialization failures and does not initialize later systems', async () => {
   const stages = [];
+  const acquired = [];
   await assert.rejects(createWorldModules({
     context: {}, loader: { stage: async (name) => stages.push(name) },
     streamer: { onChunk() {}, onSegment() {} },
+    onModule: (module, name) => acquired.push([name, module]),
     factories: [
+      ['first', async () => ({ dispose() {} })],
       ['broken', async () => { throw new Error('factory failed'); }],
       ['never', async () => ({})],
     ],
   }), /factory failed/);
-  assert.deepEqual(stages, ['broken']);
+  assert.deepEqual(stages, ['first', 'broken']);
+  assert.equal(acquired.length, 1);
+  assert.equal(acquired[0][0], 'first');
 });

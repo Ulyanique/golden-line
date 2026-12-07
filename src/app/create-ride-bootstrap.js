@@ -27,11 +27,18 @@ export async function createRideBootstrap({
       renderer, scene, camera, config, loader, THREE, LAYER, g, horizonVisibility,
       seed, params: config.query, ...worldOptions,
     });
+    disposal.add(() => world.streamer.dispose?.());
+    const ownedModules = new Set();
+    const ownModule = (module) => {
+      if (ownedModules.has(module)) return;
+      ownedModules.add(module);
+      disposal.add(() => module.dispose?.());
+    };
     const systems = await createWorldModulesImpl({
       context: world.context, loader, streamer: world.streamer, log, factories: worldFactories,
+      onModule: ownModule,
     });
-    disposal.add(() => world.streamer.dispose?.());
-    for (const module of systems.moduleList) disposal.add(() => module.dispose?.());
+    for (const module of systems.moduleList) ownModule(module);
     return { renderer, canvas, viewport, scene, camera, ...world, ...systems, dispose: disposal.dispose, addCleanup: disposal.add };
   } catch (error) {
     disposal.dispose();

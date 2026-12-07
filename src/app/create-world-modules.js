@@ -1,11 +1,12 @@
 /** Initialize world systems in the established loading order and connect their streaming hooks. */
-export async function createWorldModules({ context, loader, streamer, factories, log = () => {} }) {
+export async function createWorldModules({ context, loader, streamer, factories, log = () => {}, onModule = () => {}, now = () => performance.now() }) {
   const modules = {};
   for (const [name, factory] of factories) {
     await loader.stage(name);
-    const started = performance.now();
+    const started = now();
     modules[name] = (await factory(context)) || {};
-    log(`${name} ready in ${(performance.now() - started).toFixed(0)} ms`);
+    onModule(modules[name], name);
+    log(`${name} ready in ${(now() - started).toFixed(0)} ms`);
   }
 
   const moduleList = Object.values(modules);
