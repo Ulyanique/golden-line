@@ -99,6 +99,7 @@ async function boot() {
   addCleanup(() => controls.dispose?.());
 
   const frameRunner = createFrameRunner({ renderer, step, render, hud, state, cameraman, perf });
+  addCleanup(() => frameRunner.dispose());
   const startLoop = () => frameRunner.start();
 
   // ---------------------------------------------------------------- tool and capture API

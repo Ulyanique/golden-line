@@ -44,6 +44,21 @@ test('starts animation loop and records bounded frame timing/performance data', 
   assert.equal(rig.perf.triangles, 500);
 });
 
+test('dispose stops the animation loop, is idempotent, and makes retained callbacks inert', () => {
+  const rig = rigWithTime([0, 10, 12, 30, 33]);
+  rig.runner.start();
+  const retainedLoop = rig.renderer.loop;
+  retainedLoop();
+  const before = rig.calls.length;
+  rig.runner.dispose();
+  rig.runner.dispose();
+  assert.equal(rig.renderer.loop, null);
+  retainedLoop();
+  rig.runner.start();
+  assert.equal(rig.calls.length, before);
+  assert.equal(rig.perf.samples.length, 1);
+});
+
 test('caps large frame deltas, freezes manual driving, and retains only 120 recent samples', () => {
   let calls = 0;
   const now = () => {

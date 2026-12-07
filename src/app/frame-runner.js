@@ -4,8 +4,10 @@ export function createFrameRunner({ renderer, step, render, hud, state, camerama
   let last = now();
   let lastCut = cameraman.cuts;
   const recent = [];
+  let disposed = false;
 
   function loop() {
+    if (disposed) return;
     const time = now();
     const interval = time - last;
     last = time;
@@ -31,13 +33,21 @@ export function createFrameRunner({ renderer, step, render, hud, state, camerama
   }
 
   function start() {
+    if (disposed) return;
     last = now();
     renderer.setAnimationLoop(loop);
+  }
+
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+    renderer.setAnimationLoop(null);
   }
 
   return {
     loop,
     start,
+    dispose,
     recent,
     get gpuMs() { return gpuMs; },
   };
