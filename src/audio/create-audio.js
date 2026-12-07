@@ -41,7 +41,7 @@ function requestBank({ BankWorkerClass, buildBankFn }) {
 export async function createAudio(ctx, {
   AudioContextClass = globalThis.AudioContext || globalThis.webkitAudioContext,
   BankWorkerClass, buildBankFn, createEngineFn, documentRef = globalThis.document,
-  now = () => performance.now(),
+  now = () => performance.now(), scheduleTimer = setTimeout, cancelTimer = clearTimeout,
 } = {}) {
 
   let bank = null;
@@ -54,7 +54,7 @@ export async function createAudio(ctx, {
   let reported = false;
   let sleepTimer = 0;
   let disposed = false;
-  const lifetime = createAudioLifetime();
+  const lifetime = createAudioLifetime({ schedule: scheduleTimer, cancel: cancelTimer });
   const bankRequest = unavailable ? null : requestBank({ BankWorkerClass, buildBankFn });
   const clearTimer = lifetime.clear;
   const later = lifetime.later;

@@ -9,6 +9,7 @@ class FakeDocument {
     this.listeners.set(type, callback);
     signal?.addEventListener('abort', () => this.listeners.delete(type), { once: true });
   }
+  dispatch(type) { this.listeners.get(type)?.(); }
 }
 
 const fakeContext = (onCreate = () => {}) => class FakeAudioContext {
@@ -19,6 +20,22 @@ const fakeContext = (onCreate = () => {}) => class FakeAudioContext {
   close() { this.closeCount++; this.state = 'closed'; return Promise.resolve(); }
   constructor() { onCreate(this); }
 };
+
+function makeTimers() {
+  let id = 0;
+  const timers = new Map();
+  return {
+    timers,
+    schedule(callback, delay) { const key = ++id; timers.set(key, { callback, delay }); return key; },
+    cancel(key) { timers.delete(key); },
+    runNext() {
+      const [key, timer] = [...timers.entries()].sort((a, b) => a[1].delay - b[1].delay)[0] || [];
+      if (!timer) return;
+      timers.delete(key);
+      timer.callback();
+    },
+  };
+}
 
 test('audio dispose cancels bank worker, removes visibility listener, and closes context once', async () => {
   const documentRef = new FakeDocument();
@@ -82,4 +99,54 @@ test('worker failure starts only one fallback bank build and reports fallback re
     console.warn = warn;
     sound.dispose();
   }
+});
+
+test('successful bank wiring schedules impulses and teardown cancels remaining work', async () => {
+  const timers = makeTimers();
+  const documentRef = new FakeDocument();
+  let worker;
+  class FakeWorker {
+    postMessage() {}
+    terminate() {}
+    constructor() { worker = this; }
+  }
+  const contexts = [];
+  let engineCreated = 0;
+  let impulseRuns = 0;
+  const sound = await createAudio({ world: {}, consist: {} }, {
+    AudioContextClass: fakeContext((context) => contexts.push(context)),
+    BankWorkerClass: FakeWorker,
+    buildBankFn: async () => ({}),
+    createEngineFn: () => {
+      engineCreated++;
+      return {
+        setLevel() {}, update() {}, jump() {},
+        graph: { impulseJobs: [() => impulseRuns++, () => impulseRuns++] },
+      };
+    },
+    documentRef,
+    now: () => 1000,
+    scheduleTimer: timers.schedule,
+    cancelTimer: timers.cancel,
+  });
+  sound.start();
+  worker.onmessage({ data: { samples: true } });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(timers.timers.size, 1);
+  timers.runNext();
+  assert.equal(engineCreated, 1);
+  assert.equal(timers.timers.size, 2);
+
+  documentRef.hidden = true;
+  documentRef.dispatch('visibilitychange');
+  assert.equal(timers.timers.size, 3);
+  documentRef.hidden = false;
+  documentRef.dispatch('visibilitychange');
+  assert.equal(timers.timers.size, 2);
+
+  sound.dispose();
+  assert.equal(timers.timers.size, 0);
+  assert.equal(impulseRuns, 0);
+  assert.equal(contexts[0].closeCount, 1);
+  assert.equal(documentRef.listeners.size, 0);
 });
