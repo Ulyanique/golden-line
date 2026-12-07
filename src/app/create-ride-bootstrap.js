@@ -1,5 +1,6 @@
 import { createRideWorld } from './create-ride-world.js';
 import { createWorldModules } from './create-world-modules.js';
+import { createDisposalStack } from './disposal-stack.js';
 
 /** Boot the renderer, viewport, world systems, and streamed feature modules as one lifecycle stage. */
 export async function createRideBootstrap({
@@ -9,15 +10,18 @@ export async function createRideBootstrap({
 }) {
   let renderer;
   let viewport;
+  const disposal = createDisposalStack({ onError: (error) => log('[ride] cleanup failed:', error) });
   try {
     await loader.stage('boiler');
     renderer = await createRenderer({ trackTimestamp: config.perf });
+    disposal.add(() => { renderer.setAnimationLoop?.(null); renderer.dispose?.(); });
     const adapter = renderer.backend.device.adapterInfo;
     log(`adapter ${adapter?.vendor ?? 'unknown'} ${adapter?.architecture ?? ''}`);
     const canvas = renderer.domElement;
     document.body.appendChild(canvas);
 
     viewport = createViewport({ THREE, renderer, noReflectLayer: LAYER.NO_REFLECT, pixelRatioFor });
+    disposal.add(() => viewport.dispose?.());
     const { scene, camera } = viewport;
     const world = await createRideWorldImpl({
       renderer, scene, camera, config, loader, THREE, LAYER, g, horizonVisibility,
@@ -26,10 +30,11 @@ export async function createRideBootstrap({
     const systems = await createWorldModulesImpl({
       context: world.context, loader, streamer: world.streamer, log, factories: worldFactories,
     });
-    return { renderer, canvas, viewport, scene, camera, ...world, ...systems };
+    disposal.add(() => world.streamer.dispose?.());
+    for (const module of systems.moduleList) disposal.add(() => module.dispose?.());
+    return { renderer, canvas, viewport, scene, camera, ...world, ...systems, dispose: disposal.dispose, addCleanup: disposal.add };
   } catch (error) {
-    viewport?.dispose?.();
-    renderer?.dispose?.();
+    disposal.dispose();
     throw error;
   }
 }

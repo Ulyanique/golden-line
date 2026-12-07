@@ -4,7 +4,11 @@ import { createRideBootstrap } from '../src/app/create-ride-bootstrap.js';
 
 function makeOptions(overrides = {}) {
   const calls = [];
-  const renderer = { backend: { device: { adapterInfo: { vendor: 'test-vendor', architecture: 'test-arch' } } }, domElement: {} };
+  const renderer = {
+    backend: { device: { adapterInfo: { vendor: 'test-vendor', architecture: 'test-arch' } } },
+    domElement: {}, dispose: () => calls.push(['rendererDispose']),
+    setAnimationLoop: (callback) => calls.push(['animationLoop', callback]),
+  };
   const canvas = renderer.domElement;
   const viewport = { scene: {}, camera: {}, dispose: () => calls.push(['viewportDispose']) };
   const config = { perf: true, query: new URLSearchParams('hud=0') };
@@ -55,8 +59,25 @@ test('cleans up renderer and viewport if world-feature initialization fails', as
   const rig = makeOptions({
     createWorldModulesImpl: async () => { throw new Error('feature failed'); },
   });
-  rig.renderer.dispose = () => rig.calls.push(['rendererDispose']);
   await assert.rejects(createRideBootstrap(rig.options), /feature failed/);
-  assert.ok(rig.calls.some(([name]) => name === 'viewportDispose'));
-  assert.ok(rig.calls.some(([name]) => name === 'rendererDispose'));
+  assert.deepEqual(rig.calls.slice(-3).map(([name]) => name), ['viewportDispose', 'animationLoop', 'rendererDispose']);
+});
+
+test('disposes modules, streamer, viewport, and renderer in reverse ownership order', async () => {
+  const rig = makeOptions({
+    createRideWorldImpl: async () => ({
+      context: {}, streamer: { dispose: () => rig.calls.push(['streamerDispose']) },
+      world: {}, track: {},
+    }),
+    createWorldModulesImpl: async () => ({
+      modules: {}, moduleList: [{ dispose: () => rig.calls.push(['moduleDispose']) }],
+    }),
+  });
+  const boot = await createRideBootstrap(rig.options);
+  boot.addCleanup(() => rig.calls.push(['lateCleanup']));
+  boot.dispose();
+  boot.dispose();
+  assert.deepEqual(rig.calls.slice(-6).map(([name]) => name), [
+    'lateCleanup', 'moduleDispose', 'streamerDispose', 'viewportDispose', 'animationLoop', 'rendererDispose',
+  ]);
 });

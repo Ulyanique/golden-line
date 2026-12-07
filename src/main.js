@@ -32,6 +32,8 @@ import { createViewport } from './app/create-viewport.js';
 import { createRideController } from './app/create-ride-controller.js';
 import { installRideTools } from './app/install-ride-tools.js';
 import { createRideBootstrap } from './app/create-ride-bootstrap.js';
+import { startRide } from './app/start-ride.js';
+import { showRideFailure } from './app/show-ride-failure.js';
 
 const config = readRideConfig(location.search);
 const HUD = config.hud;
@@ -40,25 +42,17 @@ const CRUISE = 18;
 const log = (...args) => console.log('[ride]', ...args);
 const loader = createLoader();
 let readyResolve, readyReject;
+let disposeRide = () => {};
 const ready = new Promise((resolve, reject) => { readyResolve = resolve; readyReject = reject; });
 window.__ride = { ready };
 // Present from the first moment so capture tools know to wait for it; filled in once the ride is ready.
 window.__worldTaste = { ready, cameras: [] };
 
-function showFailure(error) {
-  console.error(error);
-  const box = document.createElement('div');
-  box.id = 'failure';
-  box.innerHTML = '<h1>This ride needs WebGPU</h1><p></p>';
-  box.querySelector('p').textContent = `${error.message} Use a current Chrome or Edge with hardware acceleration switched on.`;
-  document.body.appendChild(box);
-}
-
 async function boot() {
-  const started = performance.now();
+  const startedAt = performance.now();
   const {
     renderer, canvas, viewport, scene, camera, textures, atmosphere, lighting, post, tod,
-    world, track, consist, origin, streamer, terrain, modules, moduleList,
+    world, track, consist, origin, streamer, terrain, modules, moduleList, dispose, addCleanup,
   } = await createRideBootstrap({
     config, loader, log, document, THREE, LAYER, g, horizonVisibility, pixelRatioFor, seed: SEED,
     createRenderer, createViewport,
@@ -71,6 +65,8 @@ async function boot() {
       createWorld, createConsist, createOrigin, createStreamer, createTerrainMaterial, createTerrainChunks,
     },
   });
+  disposeRide = dispose;
+  window.__ride.dispose = disposeRide;
   viewport.onResize(() => lighting.cameraChanged());
 
   const controller = createRideController({
@@ -80,32 +76,12 @@ async function boot() {
   const { shots, cameraman, state, camContext, frame, step, render } = controller;
   let controls = null;
 
-  // ---------------------------------------------------------------- loading
   const nextFrame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
 
   const renderBootstrap = createRenderBootstrap({
     renderer, post, loader, moduleList, scene, atmosphere, streamer, render, log,
   });
   const { waitForWorld, warmUp } = renderBootstrap;
-
-  await loader.stage('world');
-  {
-    const z = track.zOfS(state.sFront);
-    consist.update(state.sFront, 0, state.speed);
-    origin.update(z);
-    streamer.setFocus(z);
-    await waitForWorld(z);
-    log(`world streamed in ${(performance.now() - started).toFixed(0)} ms`);
-    cameraman.start(camContext(), 'drone', OPENING);
-    state.jumped = true;
-    step(0);
-    state.envDirty = true;
-    step(1 / 60);
-    await loader.stage('shaders');
-    await warmUp();
-    step(1 / 60);
-  }
-  log(`ready in ${(performance.now() - started).toFixed(0)} ms`);
 
   // ---------------------------------------------------------------- main loop
   const perf = { on: false, samples: [], cuts: 0, jumps: 0, drawCalls: 0, triangles: 0 };
@@ -119,6 +95,8 @@ async function boot() {
   });
   controls = rideControls;
   controller.setControls(controls);
+  addCleanup(() => hud.dispose?.());
+  addCleanup(() => controls.dispose?.());
 
   const frameRunner = createFrameRunner({ renderer, step, render, hud, state, cameraman, perf });
   const startLoop = () => frameRunner.start();
@@ -143,17 +121,11 @@ async function boot() {
     resume: startLoop, cameraman, perf, state, presets: PRESETS, loader,
   });
 
-  await loader.arrive();
-  startLoop();
-  await nextFrame();
-  canvas.classList.add('shown');
-  loader.reveal();
-  hud.show();
-  readyResolve({ ms: Math.round(performance.now() - started) });
-
-  const startCamera = config.camera;
-  if (startCamera && PRESETS[startCamera]) window.__ride.compose({ ...PRESETS[startCamera], keepRunning: true });
-  if (config.director) window.__ride.setDirector(true);
+  await startRide({
+    loader, state, track, consist, origin, streamer, waitForWorld, cameraman, camContext,
+    step, warmUp, startLoop, nextFrame, canvas, hud, startedAt, now: () => performance.now(),
+    opening: OPENING, presets: PRESETS, config, rideApi, log, onReady: readyResolve,
+  });
 }
 
-boot().catch((error) => { loader.remove(); readyReject(error); showFailure(error); });
+boot().catch((error) => { disposeRide(); loader.remove(); readyReject(error); showRideFailure(error); });
