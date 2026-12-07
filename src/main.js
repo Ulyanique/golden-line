@@ -30,6 +30,7 @@ import { readRideConfig } from './core/app-config.js';
 import { createRideLoop } from './app/ride-loop.js';
 import { summarizeSamples, meanMetric, worstFrames } from './app/performance.js';
 import { createShotComposer } from './app/shot-composer.js';
+import { createWorldModules } from './app/create-world-modules.js';
 
 const config = readRideConfig(location.search);
 const HUD = config.hud;
@@ -108,21 +109,13 @@ async function boot() {
     LAYER, g, horizonVisibility,
     params: config.query,
   };
-  const modules = {};
-  for (const [name, factory] of [
-    ['structures', createStructures], ['train', createTrain], ['vegetation', createVegetation],
-    ['water', createWater], ['effects', createEffects], ['audio', createAudio],
-  ]) {
-    await loader.stage(name);
-    const t0 = performance.now();
-    modules[name] = (await factory(ctx)) || {};
-    log(`${name} ready in ${(performance.now() - t0).toFixed(0)} ms`);
-  }
-  const moduleList = Object.values(modules);
-  for (const m of moduleList) {
-    if (m.addChunk) streamer.onChunk({ add: (data) => m.addChunk(data), remove: (index) => m.removeChunk(index) });
-    if (m.addSegment) streamer.onSegment({ add: (seg, water) => m.addSegment(seg, water), remove: (seg) => m.removeSegment(seg) });
-  }
+  const { modules, moduleList } = await createWorldModules({
+    context: ctx, loader, streamer, log,
+    factories: [
+      ['structures', createStructures], ['train', createTrain], ['vegetation', createVegetation],
+      ['water', createWater], ['effects', createEffects], ['audio', createAudio],
+    ],
+  });
 
   const shots = createShots({ world, consist });
   const cameraman = createCameraman({ camera, shots, streamer, world });

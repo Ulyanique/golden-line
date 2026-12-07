@@ -13,7 +13,7 @@ Date: 2026-12-07. Scope: source tree, build scripts, package manifest, tests and
 
 ## Findings and risks
 
-1. **Testing coverage is much smaller than the runtime.** There are now sixteen Node tests covering URL/time configuration, frame simulation, shot composition, and performance aggregation, but no automated browser-level checks in the regular test command. Rendering, worker streaming, input, HUD, and resource teardown remain unverified by tests.
+1. **Testing coverage is much smaller than the runtime.** There are now eighteen Node tests covering URL/time configuration, world-module initialization, frame simulation, shot composition, and performance aggregation, but no automated browser-level checks in the regular test command. Rendering, worker streaming, input, HUD, and resource teardown remain unverified by tests.
 2. **No CI workflow was found.** Build/test regressions can reach the branch without an automated check.
 3. **The application lifecycle is not explicit.** `boot()` creates the renderer, worker-backed streamer, global event listeners, audio, HUD, and animation loop, but there is no single app-level `dispose()` boundary. This makes restart, hot reload, and isolated integration tests harder.
 4. **The entry point is a high-coupling integration hotspot.** It directly imports every domain factory and shares a wide context object, making module contracts implicit and allowing broad dependencies to grow unnoticed.
@@ -30,7 +30,7 @@ Date: 2026-12-07. Scope: source tree, build scripts, package manifest, tests and
 - Define the expected app lifecycle and ownership/disposal contract before splitting runtime code.
 
 ### Phase 2 — application composition (in progress)
-- Extract per-frame simulation/render orchestration to `src/app/ride-loop.js`, camera composition/streaming coordination to `src/app/shot-composer.js`, and frame-statistics calculations to `src/app/performance.js`; cover these boundaries with mock-driven Node tests.
+- Extract per-frame simulation/render orchestration to `src/app/ride-loop.js`, camera composition/streaming coordination to `src/app/shot-composer.js`, frame-statistics calculations to `src/app/performance.js`, and ordered world-system startup/streaming hooks to `src/app/create-world-modules.js`; cover these boundaries with mock-driven Node tests.
 - Remaining: extract boot and dependency construction to `app/create-app.js`.
 - Move frame-time simulation and exposure adaptation to a runtime/controller module with explicit inputs/outputs.
 - Keep `main.js` as a small browser entry point that parses config, mounts the app, and reports failure.
