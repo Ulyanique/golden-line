@@ -32,6 +32,7 @@ import { createFrameRunner } from './app/frame-runner.js';
 import { createViewport } from './app/create-viewport.js';
 import { createRideWorld } from './app/create-ride-world.js';
 import { createRideController } from './app/create-ride-controller.js';
+import { installRideTools } from './app/install-ride-tools.js';
 
 const config = readRideConfig(location.search);
 const HUD = config.hud;
@@ -146,23 +147,15 @@ async function boot() {
     scene, camera, post, atmosphere, lighting, streamer, controls,
     compose: shotComposer.compose, maxSpeed: MAX_SPEED, gpuMs: () => frameRunner.gpuMs,
   });
-  Object.assign(window.__ride, rideApi);
-  cameraman.on('jump', () => { if (perf.on) perf.jumps++; });
-  // Frame-by-frame rendering of the film (tools/render-video.mjs); idle unless that tool asks for it.
-  window.__ride.film = createFilm({
-    renderer, post, world, camera, cameraman, streamer, modules, audio: modules.audio, state, frame, tod, step, render,
-    compose: rideApi.compose, resume: startLoop,
+  installRideTools({
+    ride: window.__ride, worldTaste: window.__worldTaste, rideApi, createFilm,
+    filmOptions: {
+      renderer, post, world, camera, cameraman, streamer, modules, audio: modules.audio,
+      state, frame, tod, step, render,
+    },
+    resume: startLoop, cameraman, perf, state, presets: PRESETS, loader,
   });
 
-  // The same hook the world-check script drives.
-  window.__ride.presets = PRESETS;
-  Object.assign(window.__worldTaste, {
-    cameras:['hero', 'drone', 'trackside', 'bridge', 'interior', 'tunnel', 'sunset', 'dusk', 'dusk-interior', 'cab', 'dusk-cab', 'motion'],
-    setCamera: (name) => window.__ride.compose({ ...PRESETS[name] }),
-    setTimeScale: (s) => { state.timeScale = s; },
-  });
-
-  window.__ride.loadTimes = loader.times;
   await loader.arrive();
   startLoop();
   await nextFrame();
