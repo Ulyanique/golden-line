@@ -24,15 +24,14 @@ import { createLoader } from './ui/loader.js';
 import { createFilm } from './capture/film.js';
 import { readRideConfig } from './core/app-config.js';
 import { createShotComposer } from './app/shot-composer.js';
-import { createWorldModules } from './app/create-world-modules.js';
 import { createRenderBootstrap } from './app/render-bootstrap.js';
 import { createRideApi } from './app/ride-api.js';
 import { createRideUi } from './app/create-ride-ui.js';
 import { createFrameRunner } from './app/frame-runner.js';
 import { createViewport } from './app/create-viewport.js';
-import { createRideWorld } from './app/create-ride-world.js';
 import { createRideController } from './app/create-ride-controller.js';
 import { installRideTools } from './app/install-ride-tools.js';
+import { createRideBootstrap } from './app/create-ride-bootstrap.js';
 
 const config = readRideConfig(location.search);
 const HUD = config.hud;
@@ -57,34 +56,22 @@ function showFailure(error) {
 
 async function boot() {
   const started = performance.now();
-  await loader.stage('boiler');
-  const renderer = await createRenderer({ trackTimestamp: config.perf });
-  const info = renderer.backend.device.adapterInfo;
-  log(`adapter ${info?.vendor ?? 'unknown'} ${info?.architecture ?? ''}`);
-  const canvas = renderer.domElement;
-  document.body.appendChild(canvas);
-
-  const viewport = createViewport({
-    THREE, renderer, noReflectLayer: LAYER.NO_REFLECT, pixelRatioFor,
-  });
-  const { scene, camera } = viewport;
-
   const {
-    textures, atmosphere, lighting, post, tod, world, track, consist, origin, streamer, terrain, context: ctx,
-  } = await createRideWorld({
-    renderer, scene, camera, config, loader, THREE, LAYER, g, horizonVisibility,
-    createNoiseTextures, createAtmosphere, createLighting, createPipeline, createTimeOfDay,
-    createWorld, createConsist, createOrigin, createStreamer, createTerrainMaterial, createTerrainChunks,
-    seed: SEED, params: config.query,
-  });
-
-  const { modules, moduleList } = await createWorldModules({
-    context: ctx, loader, streamer, log,
-    factories: [
+    renderer, canvas, viewport, scene, camera, textures, atmosphere, lighting, post, tod,
+    world, track, consist, origin, streamer, terrain, modules, moduleList,
+  } = await createRideBootstrap({
+    config, loader, log, document, THREE, LAYER, g, horizonVisibility, pixelRatioFor, seed: SEED,
+    createRenderer, createViewport,
+    worldFactories: [
       ['structures', createStructures], ['train', createTrain], ['vegetation', createVegetation],
       ['water', createWater], ['effects', createEffects], ['audio', createAudio],
     ],
+    worldOptions: {
+      createNoiseTextures, createAtmosphere, createLighting, createPipeline, createTimeOfDay,
+      createWorld, createConsist, createOrigin, createStreamer, createTerrainMaterial, createTerrainChunks,
+    },
   });
+  viewport.onResize(() => lighting.cameraChanged());
 
   const controller = createRideController({
     camera, world, consist, streamer, moduleList, track, origin, tod, atmosphere, lighting,
@@ -99,7 +86,7 @@ async function boot() {
   const renderBootstrap = createRenderBootstrap({
     renderer, post, loader, moduleList, scene, atmosphere, streamer, render, log,
   });
-  const { waitForWorld, renderOnce, warmUp } = renderBootstrap;
+  const { waitForWorld, warmUp } = renderBootstrap;
 
   await loader.stage('world');
   {

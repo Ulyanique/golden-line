@@ -1,0 +1,62 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRideBootstrap } from '../src/app/create-ride-bootstrap.js';
+
+function makeOptions(overrides = {}) {
+  const calls = [];
+  const renderer = { backend: { device: { adapterInfo: { vendor: 'test-vendor', architecture: 'test-arch' } } }, domElement: {} };
+  const canvas = renderer.domElement;
+  const viewport = { scene: {}, camera: {}, dispose: () => calls.push(['viewportDispose']) };
+  const config = { perf: true, query: new URLSearchParams('hud=0') };
+  const loader = { stage: async (name) => calls.push(['stage', name]) };
+  const options = {
+    config, loader, log: (...args) => calls.push(['log', ...args]),
+    document: { body: { appendChild: (node) => calls.push(['append', node]) } },
+    THREE: {}, LAYER: { NO_REFLECT: 4 }, g: {}, horizonVisibility: () => 1,
+    pixelRatioFor: () => 1, seed: 88,
+    createRenderer: async (opts) => { calls.push(['renderer', opts]); return renderer; },
+    createViewport: (opts) => { calls.push(['viewport', opts]); return viewport; },
+    worldFactories: [['worldFeature', () => {}]], worldOptions: { marker: true },
+    createRideWorldImpl: async (opts) => {
+      calls.push(['world', opts]);
+      await loader.stage('survey');
+      return { context: {}, streamer: {}, world: {}, track: {} };
+    },
+    createWorldModulesImpl: async (opts) => {
+      calls.push(['modules', opts]);
+      return { modules: { audio: {} }, moduleList: [] };
+    },
+  };
+  Object.assign(options, overrides);
+  return { options, calls, renderer, viewport, canvas, config, loader };
+}
+
+test('boots renderer, viewport, world, and feature systems in dependency order', async () => {
+  const rig = makeOptions();
+  const result = await createRideBootstrap(rig.options);
+  assert.deepEqual(rig.calls.map(([name]) => name), [
+    'stage', 'renderer', 'log', 'append', 'viewport', 'world', 'stage', 'modules',
+  ]);
+  assert.deepEqual(rig.calls[0], ['stage', 'boiler']);
+  assert.deepEqual(rig.calls[1], ['renderer', { trackTimestamp: true }]);
+  assert.deepEqual(rig.calls.find(([name]) => name === 'world')[1], {
+    renderer: rig.renderer, scene: rig.viewport.scene, camera: rig.viewport.camera,
+    config: rig.config, loader: rig.loader, THREE: rig.options.THREE, LAYER: rig.options.LAYER,
+    g: rig.options.g, horizonVisibility: rig.options.horizonVisibility, seed: 88,
+    params: rig.config.query, marker: true,
+  });
+  assert.equal(result.canvas, rig.canvas);
+  assert.equal(result.viewport, rig.viewport);
+  assert.equal(result.modules.audio instanceof Object, true);
+  assert.equal(result.moduleList.length, 0);
+});
+
+test('cleans up renderer and viewport if world-feature initialization fails', async () => {
+  const rig = makeOptions({
+    createWorldModulesImpl: async () => { throw new Error('feature failed'); },
+  });
+  rig.renderer.dispose = () => rig.calls.push(['rendererDispose']);
+  await assert.rejects(createRideBootstrap(rig.options), /feature failed/);
+  assert.ok(rig.calls.some(([name]) => name === 'viewportDispose'));
+  assert.ok(rig.calls.some(([name]) => name === 'rendererDispose'));
+});
