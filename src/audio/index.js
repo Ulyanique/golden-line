@@ -4,6 +4,7 @@
 import BankWorker from './bank-worker.js?worker&inline';
 import { buildBank, IMPULSE_RATE } from './bank.js';
 import { createEngine } from './engine.js';
+import { createAudioLifetime } from './lifetime.js';
 
 const GESTURE_MS = 120;
 
@@ -50,22 +51,10 @@ export async function create(ctx) {
   let reported = false;
   let sleepTimer = 0;
   let disposed = false;
-  const timers = new Set();
-  const listeners = new AbortController();
+  const lifetime = createAudioLifetime();
   const bankRequest = unavailable ? null : requestBank();
-
-  function clearTimer(id) {
-    clearTimeout(id);
-    timers.delete(id);
-  }
-  function later(callback, delay) {
-    const id = setTimeout(() => {
-      timers.delete(id);
-      if (!disposed) callback();
-    }, delay);
-    timers.add(id);
-    return id;
-  }
+  const clearTimer = lifetime.clear;
+  const later = lifetime.later;
 
   const level = () => (muted || document.hidden ? 0 : 1);
 
@@ -131,7 +120,7 @@ export async function create(ctx) {
       engine?.jump();
       engine?.setLevel(level(), 0.25);
     }
-  }, { signal: listeners.signal });
+  }, { signal: lifetime.signal });
 
   return {
     start,
@@ -161,9 +150,7 @@ export async function create(ctx) {
       if (disposed) return;
       disposed = true;
       bankRequest?.cancel();
-      listeners.abort();
-      for (const timer of timers) clearTimeout(timer);
-      timers.clear();
+      lifetime.dispose();
       sleepTimer = 0;
       const context = audio;
       audio = null;
