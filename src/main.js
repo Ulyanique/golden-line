@@ -121,6 +121,7 @@ async function boot() {
       state, frame, tod, step, render,
     },
     resume: startLoop, cameraman, perf, state, presets: PRESETS, loader,
+    onCleanup: addCleanup,
   });
 
   await startRide({

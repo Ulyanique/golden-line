@@ -4,6 +4,7 @@ import { installRideTools } from '../src/app/install-ride-tools.js';
 
 test('installs capture, world-check, and camera preset hooks', () => {
   const events = new Map();
+  const cleanups = [];
   const calls = [];
   const ride = { ready: Promise.resolve() };
   const worldTaste = { ready: ride.ready, cameras: [] };
@@ -18,8 +19,11 @@ test('installs capture, world-check, and camera preset hooks', () => {
   const result = installRideTools({
     ride, worldTaste, rideApi,
     createFilm: (options) => { receivedFilmOptions = options; return { recorder: true }; },
-    filmOptions, resume, cameraman: { on: (name, callback) => events.set(name, callback) },
-    perf, state, presets, loader,
+    filmOptions, resume, cameraman: { on: (name, callback) => {
+      events.set(name, callback);
+      return () => events.delete(name);
+    } },
+    perf, state, presets, loader, onCleanup: (cleanup) => cleanups.push(cleanup),
   });
 
   assert.equal(result, ride);
@@ -43,4 +47,7 @@ test('installs capture, world-check, and camera preset hooks', () => {
   assert.notEqual(calls[0][1], presets.cab);
   assert.deepEqual(calls[0][1], presets.cab);
   assert.equal(requested instanceof Promise, true);
+  assert.equal(cleanups.length, 1);
+  cleanups[0]();
+  assert.equal(events.has('jump'), false);
 });

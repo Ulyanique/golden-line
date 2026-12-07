@@ -1,9 +1,11 @@
 /** Attach the capture/performance hooks consumed by the project scripts and GPU world-check tool. */
 export function installRideTools({
   ride, worldTaste, rideApi, createFilm, filmOptions, resume, cameraman, perf, state, presets, loader,
+  onCleanup = () => {},
 }) {
   Object.assign(ride, rideApi);
-  cameraman.on('jump', () => { if (perf.on) perf.jumps++; });
+  const unsubscribe = cameraman.on('jump', () => { if (perf.on) perf.jumps++; });
+  if (typeof unsubscribe === 'function') onCleanup(unsubscribe);
 
   ride.film = createFilm({
     ...filmOptions,
