@@ -21,6 +21,7 @@ import { SEED, START_Z } from './world/config.js';
 import { createConsist } from './train/consist.js';
 import { createShots } from './camera/shots.js';
 import { createCameraman } from './camera/cameraman.js';
+import { OPENING, PRESETS } from './camera/presets.js';
 import { createControls } from './ui/controls.js';
 import { createHud } from './ui/hud.js';
 import { createLoader } from './ui/loader.js';
@@ -31,21 +32,12 @@ import { createRideLoop } from './app/ride-loop.js';
 import { summarizeSamples, meanMetric, worstFrames } from './app/performance.js';
 import { createShotComposer } from './app/shot-composer.js';
 import { createWorldModules } from './app/create-world-modules.js';
+import { createRenderBootstrap } from './app/render-bootstrap.js';
 
 const config = readRideConfig(location.search);
 const HUD = config.hud;
 const MAX_SPEED = 36;
 const CRUISE = 18;
-// Low on the shadow side, just behind the engine, looking up the line into the low sun: the engine holds
-// the right third with the glow over its chimney, and behind it a strip of wheat, a broken line of
-// poplars, a green crop, the lake and the ridges step away. The lens rides a few metres beyond the reach
-// of the train's shadow, so its edge runs across the standing wheat in the foreground. No telegraph pole
-// crosses the engine while the take plays.
-const OPENING = {
-  seed: 5, side: -1, back: 13, lat0: 19, lat1: 17.2, up0: 3.5, up1: 3.15, along0: -15.5, along1: -18,
-  fov: 33, place: [0.65, 0.44, 0.675, 0.455], clear: 2.2, sight: 0.5, crop: 1.7, clearPoles: [1640, 2160],
-};
-
 const log = (...args) => console.log('[ride]', ...args);
 const loader = createLoader();
 let readyResolve, readyReject;
@@ -152,41 +144,10 @@ async function boot() {
   // ---------------------------------------------------------------- loading
   const nextFrame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
 
-  async function waitForWorld(z, behind = 600, ahead = 1500, timeoutMs = 25000) {
-    const until = performance.now() + timeoutMs;
-    while (!streamer.isReady(z, behind, ahead)) {
-      streamer.apply(6);
-      if (performance.now() > until) { console.warn('[ride] world streaming timed out'); break; }
-      await new Promise((resolve) => setTimeout(resolve, 16));
-    }
-  }
-
-  function renderOnce() {
-    return new Promise((resolve, reject) => renderer.setAnimationLoop(() => {
-      renderer.setAnimationLoop(null);
-      try { render(); resolve(); } catch (error) { reject(error); }
-    }));
-  }
-
-  /** Compile and draw every material variant once behind the black screen, so nothing hitches later. */
-  async function warmUp() {
-    await post.scenePass.compileAsync(renderer);
-    await loader.stage('frames');
-    for (const m of moduleList) m.warmup?.(true);
-    const saved = [];
-    scene.traverse((o) => {
-      if (o.isLight) return;
-      saved.push([o, o.visible, o.frustumCulled]);
-      o.visible = true;
-      o.frustumCulled = false;
-    });
-    await renderOnce();
-    for (const [o, visible, culled] of saved) { o.visible = visible; o.frustumCulled = culled; }
-    for (const m of moduleList) m.warmup?.(false);
-    atmosphere.refreshEnvironment();
-    await renderOnce();
-    await renderer.backend.device.queue.onSubmittedWorkDone();
-  }
+  const renderBootstrap = createRenderBootstrap({
+    renderer, post, loader, moduleList, scene, atmosphere, streamer, render, log,
+  });
+  const { waitForWorld, renderOnce, warmUp } = renderBootstrap;
 
   await loader.stage('world');
   {
@@ -341,21 +302,6 @@ async function boot() {
   });
 
   // The same hook the world-check script drives.
-  const PRESETS = {
-    hero: { shot: 'drone', time: 0.1, at: 1.2, ...OPENING },
-    drone: { shot: 'drone', time: 0.12, at: 3, seed: 21, side: -1, base: 4350 },
-    trackside: { shot: 'trackside', time: 0.12, at: 'pass', seed: 4, base: 1500 },
-    bridge: { shot: 'bridge', time: 0.17, at: 3.5, seed: 3 },
-    interior: { shot: 'interior', time: 0.14, at: 2.5, seed: 3, variant: 0, side: 1, bay: 3 },
-    tunnel: { shot: 'tunnel', time: 0.12, at: 3.8, seed: 2 },
-    // The opening again at sunset, a little lower, so the engine stands dark against the burning haze.
-    sunset: { shot: 'drone', time: 0.36, at: 3, ...OPENING, lat0: 19.5, lat1: 18, up0: 3.5, up1: 3.2, fov: 34, place: [0.665, 0.5, 0.66, 0.51], base: START_Z },
-    dusk: { shot: 'trackside', time: 0.7, at: 'pass', seed: 12, base: 4300 },
-    'dusk-interior': { shot: 'interior', time: 0.74, at: 2.5, seed: 3, variant: 1, side: 1, bay: 3 },
-    cab: { shot: 'cab', time: 0.12, at: 2, seed: 3 },
-    'dusk-cab': { shot: 'cab', time: 0.72, at: 2, seed: 3 },
-    motion: { shot: 'trackside', time: 0.12, at: 'pass', seed: 4, base: 1500 },
-  };
   window.__ride.presets = PRESETS;
   Object.assign(window.__worldTaste, {
     cameras:['hero', 'drone', 'trackside', 'bridge', 'interior', 'tunnel', 'sunset', 'dusk', 'dusk-interior', 'cab', 'dusk-cab', 'motion'],
