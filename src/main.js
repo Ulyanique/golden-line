@@ -82,6 +82,7 @@ async function boot() {
   const renderBootstrap = createRenderBootstrap({
     renderer, post, loader, moduleList, scene, atmosphere, streamer, render, log,
   });
+  addCleanup(() => renderBootstrap.dispose());
   const { waitForWorld, warmUp } = renderBootstrap;
 
   // ---------------------------------------------------------------- main loop

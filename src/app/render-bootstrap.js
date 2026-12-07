@@ -4,6 +4,9 @@ export function createRenderBootstrap({
   now = () => performance.now(), sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   log = (...args) => console.warn(...args),
 }) {
+  let disposed = false;
+  let pendingRender = null;
+
   async function waitForWorld(z, behind = 600, ahead = 1500, timeoutMs = 25000) {
     const until = now() + timeoutMs;
     while (!streamer.isReady(z, behind, ahead)) {
@@ -14,10 +17,26 @@ export function createRenderBootstrap({
   }
 
   function renderOnce() {
-    return new Promise((resolve, reject) => renderer.setAnimationLoop(() => {
-      renderer.setAnimationLoop(null);
-      try { render(); resolve(); } catch (error) { reject(error); }
-    }));
+    if (disposed) return Promise.reject(new Error('render bootstrap is disposed'));
+    return new Promise((resolve, reject) => {
+      const finish = (error) => {
+        if (pendingRender !== finish) return;
+        pendingRender = null;
+        renderer.setAnimationLoop(null);
+        if (error) reject(error); else resolve();
+      };
+      pendingRender = finish;
+      renderer.setAnimationLoop(() => {
+        if (disposed || pendingRender !== finish) return;
+        try { render(); finish(); } catch (error) { finish(error); }
+      });
+    });
+  }
+
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+    pendingRender?.(new Error('render bootstrap disposed before warm-up completed'));
   }
 
   /** Compile and draw each material variant once while the loading screen is still visible. */
@@ -46,5 +65,5 @@ export function createRenderBootstrap({
     await renderer.backend.device.queue.onSubmittedWorkDone();
   }
 
-  return { waitForWorld, renderOnce, warmUp };
+  return { waitForWorld, renderOnce, warmUp, dispose };
 }

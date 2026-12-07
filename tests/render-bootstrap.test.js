@@ -69,6 +69,23 @@ test('compiles, warms, renders, restores state, and submits the warm-up frame', 
   assert.ok(rig.calls.includes('submitted'));
 });
 
+test('dispose cancels pending one-shot rendering and prevents later callbacks', async () => {
+  const rig = createHarness();
+  let callback;
+  let activeLoop;
+  rig.dependencies.renderer.setAnimationLoop = (next) => { callback = next; activeLoop = next; };
+  const pending = rig.renderOnce();
+  const rejected = assert.rejects(pending, /disposed before warm-up completed/);
+  const staleCallback = callback;
+  rig.dispose();
+  staleCallback();
+  assert.equal(activeLoop, null);
+  assert.equal(rig.calls.includes('render'), false);
+  await rejected;
+  await assert.rejects(rig.renderOnce(), /render bootstrap is disposed/);
+  rig.dispose();
+});
+
 test('restores scene and module warm-up flags when the first render throws', async () => {
   const mesh = { isLight: false, visible: false, frustumCulled: true };
   const rig = createHarness({
