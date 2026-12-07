@@ -26,9 +26,10 @@ import { createHud } from './ui/hud.js';
 import { createLoader } from './ui/loader.js';
 import { createFilm } from './capture/film.js';
 import { clamp } from './core/math.js';
+import { readRideConfig } from './core/app-config.js';
 
-const params = new URLSearchParams(location.search);
-const HUD = params.get('hud') !== '0';
+const config = readRideConfig(location.search);
+const HUD = config.hud;
 const MAX_SPEED = 36;
 const CRUISE = 18;
 // Low on the shadow side, just behind the engine, looking up the line into the low sun: the engine holds
@@ -61,7 +62,7 @@ function showFailure(error) {
 async function boot() {
   const started = performance.now();
   await loader.stage('boiler');
-  const renderer = await createRenderer({ trackTimestamp: params.has('perf') });
+  const renderer = await createRenderer({ trackTimestamp: config.perf });
   const info = renderer.backend.device.adapterInfo;
   log(`adapter ${info?.vendor ?? 'unknown'} ${info?.architecture ?? ''}`);
   const canvas = renderer.domElement;
@@ -86,8 +87,7 @@ async function boot() {
   const post = createPipeline({ renderer, scene, camera });
   addEventListener('resize', () => { resize(); lighting.cameraChanged(); });
 
-  const startT = params.has('time') ? Number(params.get('time')) : 0.1;
-  const tod = createTimeOfDay({ start: startT, speed: params.has('dayspeed') ? Number(params.get('dayspeed')) : 1 });
+  const tod = createTimeOfDay({ start: config.startTime, speed: config.daySpeed });
   atmosphere.apply(tod.params);
   lighting.apply(tod.params);
 
@@ -103,7 +103,7 @@ async function boot() {
   const ctx = {
     THREE, renderer, scene, camera, post, world, consist, origin, streamer, atmosphere, lighting, textures, tod,
     LAYER, g, horizonVisibility,
-    params,
+    params: config.query,
   };
   const modules = {};
   for (const [name, factory] of [
@@ -513,9 +513,9 @@ async function boot() {
   hud.show();
   readyResolve({ ms: Math.round(performance.now() - started) });
 
-  const startCamera = params.get('cam');
+  const startCamera = config.camera;
   if (startCamera && PRESETS[startCamera]) window.__ride.compose({ ...PRESETS[startCamera], keepRunning: true });
-  if (params.get('director') === '1') window.__ride.setDirector(true);
+  if (config.director) window.__ride.setDirector(true);
 }
 
 boot().catch((error) => { loader.remove(); readyReject(error); showFailure(error); });
