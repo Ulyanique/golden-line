@@ -113,6 +113,8 @@ test('successful bank wiring schedules impulses and teardown cancels remaining w
   const contexts = [];
   let engineCreated = 0;
   let impulseRuns = 0;
+  let currentTime = 1000;
+  const engineCalls = [];
   const sound = await createAudio({ world: {}, consist: {} }, {
     AudioContextClass: fakeContext((context) => contexts.push(context)),
     BankWorkerClass: FakeWorker,
@@ -120,12 +122,15 @@ test('successful bank wiring schedules impulses and teardown cancels remaining w
     createEngineFn: () => {
       engineCreated++;
       return {
-        setLevel() {}, update() {}, jump() {},
+        setLevel: (...args) => engineCalls.push(['level', ...args]),
+        update: (frame) => engineCalls.push(['update', frame]),
+        jump: () => engineCalls.push(['jump']),
+        cut: (id) => engineCalls.push(['cut', id]),
         graph: { impulseJobs: [() => impulseRuns++, () => impulseRuns++] },
       };
     },
     documentRef,
-    now: () => 1000,
+    now: () => currentTime,
     scheduleTimer: timers.schedule,
     cancelTimer: timers.cancel,
   });
@@ -136,6 +141,16 @@ test('successful bank wiring schedules impulses and teardown cancels remaining w
   timers.runNext();
   assert.equal(engineCreated, 1);
   assert.equal(timers.timers.size, 2);
+  sound.onJump();
+  sound.onCut('interior');
+  sound.update({ dt: 1 / 60 });
+  assert.equal(sound.toggleMute(), false); // first gesture is treated as an unlock
+  currentTime += 200;
+  assert.equal(sound.toggleMute(), true);
+  assert.ok(engineCalls.some(([name]) => name === 'jump'));
+  assert.ok(engineCalls.some(([name, id]) => name === 'cut' && id === 'interior'));
+  assert.ok(engineCalls.some(([name, frame]) => name === 'update' && frame.dt === 1 / 60));
+  assert.ok(engineCalls.some(([name, level]) => name === 'level' && level === 0));
 
   documentRef.hidden = true;
   documentRef.dispatch('visibilitychange');
