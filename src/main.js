@@ -27,6 +27,8 @@ import { createLoader } from './ui/loader.js';
 import { createFilm } from './capture/film.js';
 import { clamp } from './core/math.js';
 import { readRideConfig } from './core/app-config.js';
+import { createRideLoop } from './app/ride-loop.js';
+import { summarizeSamples, meanMetric, worstFrames } from './app/performance.js';
 
 const config = readRideConfig(location.search);
 const HUD = config.hud;
@@ -145,90 +147,13 @@ async function boot() {
   });
   cameraman.on('jump', () => { state.jumped = true; });
 
-  const frame = {
-    dt: 0, time: 0, sFront: 0, speed: 0, originZ: 0, camera, cameraTrue: cameraman.truePosition,
-    shotId: 'drone', interior: false, tunnelFactor: 0, trainInTunnel: false, params: tod.params, director: false,
-    jumped: false, cut: 0, clearPoles: null,
-  };
-
   let controls = null;
-
-  function step(dt) {
-    state.time += dt;
-    const throttle = controls?.throttle ?? 0;
-    if (throttle) state.speed = clamp(state.speed + throttle * 7.5 * dt, 0, MAX_SPEED);
-
-    cameraman.update(camContext(), dt);
-    state.sFront += state.speed * dt;
-    consist.update(state.sFront, state.time, state.speed);
-    const trainZ = consist.vehicles[0].position.z;
-    origin.update(trainZ);
-
-    tod.update(dt);
-    const cameraMoved = cameraman.frame(camContext(), dt, origin.z);
-    if (cameraMoved) lighting.cameraChanged();
-    const cameraTrue = cameraman.truePosition;
-    const inside = shots.insideTunnel(cameraTrue);
-
-    // A new day begins in the dark of a tunnel, so the train bursts out into gold again.
-    if (tod.wantsNewDay && inside > 0.9) { tod.newDay(); state.envDirty = true; }
-    atmosphere.apply(tod.params);
-    const base = track.Y(trainZ) - 33;
-    state.valleyBase = state.valleyBase === null || state.jumped ? base : state.valleyBase + (base - state.valleyBase) * (1 - Math.exp(-dt * 0.4));
-    atmosphere.uniforms.valleyBase.value = state.valleyBase;
-    atmosphere.uniforms.hazeScale.value = 1 - inside * 0.9;
-    lighting.apply(tod.params);
-
-    // The eye. Out of doors it opens wide in the dark of a bore and stays open until the camera itself is
-    // out in the sun, so the daylight ahead burns out to a warm white; then it closes over a second or two.
-    // From a carriage seat the lamp-lit saloon is what the eye settles on, so it opens far less.
-    // A shot may also work the eye itself (the tunnel exit: dazzled as the engine breaks out into the sun,
-    // with more glare off bright things). After dusk there is nothing to be dazzled by.
-    const EYE_OPEN = 3.8;                            // exposure multiplier of an eye used to the dark
-    const interior = !!cameraman.rig?.interior;
-    const daylight = 1 - 0.8 * tod.params.lamps;
-    const dazzle = ((cameraman.rig?.exposure ?? 1) - 1) * daylight;
-    const target = interior ? (1 + inside * 2.2) * 1.06 : 1 + shots.eye.dark * (EYE_OPEN - 1);
-    if (state.snapExposure) { state.exposureAdapt = target; state.snapExposure = false; }
-    const tau = target > state.exposureAdapt ? 1.3 : 0.62;
-    state.exposureAdapt += (target - state.exposureAdapt) * (1 - Math.exp(-dt / tau));
-    renderer.toneMappingExposure = tod.params.exposure * state.exposureAdapt * (1 + dazzle);
-    // the shot's extra exposure, so that a tunnel mouth can stay black while the eye is dazzled
-    frame.dazzle = dazzle;
-    const open = interior ? 0 : clamp((state.exposureAdapt - 1) / (EYE_OPEN - 1), 0, 1);
-    post.setGlare(open, (cameraman.rig?.glare ?? 0) * daylight);
-
-    terrain.follow(cameraTrue.z, origin.z);
-    streamer.apply(1);
-
-    frame.dt = dt;
-    frame.time = state.time;
-    frame.sFront = state.sFront;
-    frame.speed = state.speed;
-    frame.originZ = origin.z;
-    frame.shotId = cameraman.shotId;
-    frame.interior = interior;
-    frame.tunnelFactor = inside;
-    frame.trainInTunnel = world.terrain.lineStateAt(consist.vehicles[0].position.z).tunnel;
-    frame.director = cameraman.director;
-    frame.jumped = state.jumped;
-    frame.cut = cameraman.cuts;
-    frame.clearPoles = cameraman.rig?.clearPoles ?? null;
-    if (state.jumped) {
-      for (const m of moduleList) m.onJump?.(frame);
-      state.envDirty = true;
-      state.jumped = false;
-    }
-    for (const m of moduleList) m.update?.(frame);
-    atmosphere.follow(cameraTrue, camera, canvas.height);
-    atmosphere.update(dt, tod.params, state.envDirty);
-    state.envDirty = false;
-  }
-
-  function render() {
-    lighting.beforeRender();
-    post.render();
-  }
+  const { frame, step, render } = createRideLoop({
+    state,
+    getThrottle: () => controls?.throttle ?? 0,
+    cameraman, camContext, consist, origin, tod, shots, track, atmosphere,
+    lighting, renderer, post, terrain, streamer, world, moduleList, camera, canvas,
+  });
 
   // ---------------------------------------------------------------- loading
   const nextFrame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
@@ -368,19 +293,6 @@ async function boot() {
   });
 
   // ---------------------------------------------------------------- tool and capture API
-  const percentile = (sorted, p) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))] ?? 0;
-  const summarise = (samples) => {
-    const iv = samples.map((s) => s.interval).sort((a, b) => a - b);
-    const cpu = samples.map((s) => s.cpu).sort((a, b) => a - b);
-    const gpu = samples.map((s) => s.gpu).sort((a, b) => a - b);
-    const r = (v) => Math.round(v * 100) / 100;
-    return {
-      frames: samples.length, p50: r(percentile(iv, 0.5)), p95: r(percentile(iv, 0.95)), p99: r(percentile(iv, 0.99)),
-      max: r(iv[iv.length - 1] ?? 0), over20: iv.filter((v) => v > 20).length, over34: iv.filter((v) => v > 34).length,
-      cpu95: r(percentile(cpu, 0.95)), gpu50: r(percentile(gpu, 0.5)), gpu95: r(percentile(gpu, 0.95)),
-    };
-  };
-
   let composing = Promise.resolve();
   async function composeNow({ shot = 'drone', time = null, at = 0, speed = CRUISE, base = START_Z, from = null, fromZ = null, keepRunning = false, passOffset = 0, ...rigOptions }) {
     state.manualDrive = true;
@@ -457,18 +369,19 @@ async function boot() {
       perf.on = true;
     },
     perfPeek() {
-      const mean = (key) => (recent.reduce((a, s) => a + s[key], 0) / Math.max(1, recent.length)).toFixed(2);
-      return { fps: Math.round(1000 / mean('interval')), cpu: mean('cpu'), gpu: mean('gpu'), shot: cameraman.shotId, tod: tod.t.toFixed(2) };
+      return {
+        fps: Math.round(1000 / meanMetric(recent, 'interval')),
+        cpu: meanMetric(recent, 'cpu'), gpu: meanMetric(recent, 'gpu'), shot: cameraman.shotId, tod: tod.t.toFixed(2),
+      };
     },
     perfStop() {
       perf.on = false;
       const samples = perf.samples.slice(2);
       const shotsSeen = {};
       for (const s of samples) (shotsSeen[s.shot] ||= []).push(s);
-      const worst = samples.map((s, i) => ({ i, ms: Math.round(s.interval * 10) / 10, cpu: Math.round(s.cpu * 10) / 10, shot: s.shot, cut: !!s.cut }))
-        .sort((a, b) => b.ms - a.ms).slice(0, 12);
+      const worst = worstFrames(samples);
       return {
-        all: summarise(samples), shots: Object.fromEntries(Object.entries(shotsSeen).map(([k, v]) => [k, summarise(v)])),
+        all: summarizeSamples(samples), shots: Object.fromEntries(Object.entries(shotsSeen).map(([k, v]) => [k, summarizeSamples(v)])),
         cuts: perf.cuts, jumps: perf.jumps, drawCalls: perf.drawCalls, triangles: perf.triangles, worst,
       };
     },

@@ -29,8 +29,9 @@ Date: 2026-12-07. Scope: source tree, build scripts, package manifest, tests and
 - Add CI for install, tests, and production build.
 - Define the expected app lifecycle and ownership/disposal contract before splitting runtime code.
 
-### Phase 2 — application composition
-- Extract boot and dependency construction to `app/create-app.js`.
+### Phase 2 — application composition (in progress)
+- Extract per-frame simulation/render orchestration to `src/app/ride-loop.js`; extract frame-statistics calculations to `src/app/performance.js`.
+- Remaining: extract boot and dependency construction to `app/create-app.js`.
 - Move frame-time simulation and exposure adaptation to a runtime/controller module with explicit inputs/outputs.
 - Keep `main.js` as a small browser entry point that parses config, mounts the app, and reports failure.
 - Replace the broad mutable context with named capability bundles (`render`, `world`, `train`, `time`, `events`) where practical; avoid a risky all-at-once dependency injection rewrite.
