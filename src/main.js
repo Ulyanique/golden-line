@@ -19,13 +19,10 @@ import { createWorld } from './world/world.js';
 import { createStreamer } from './world/streamer.js';
 import { SEED, START_Z } from './world/config.js';
 import { createConsist } from './train/consist.js';
-import { createShots } from './camera/shots.js';
-import { createCameraman } from './camera/cameraman.js';
 import { OPENING, PRESETS } from './camera/presets.js';
 import { createLoader } from './ui/loader.js';
 import { createFilm } from './capture/film.js';
 import { readRideConfig } from './core/app-config.js';
-import { createRideLoop } from './app/ride-loop.js';
 import { createShotComposer } from './app/shot-composer.js';
 import { createWorldModules } from './app/create-world-modules.js';
 import { createRenderBootstrap } from './app/render-bootstrap.js';
@@ -34,6 +31,7 @@ import { createRideUi } from './app/create-ride-ui.js';
 import { createFrameRunner } from './app/frame-runner.js';
 import { createViewport } from './app/create-viewport.js';
 import { createRideWorld } from './app/create-ride-world.js';
+import { createRideController } from './app/create-ride-controller.js';
 
 const config = readRideConfig(location.search);
 const HUD = config.hud;
@@ -87,37 +85,12 @@ async function boot() {
     ],
   });
 
-  const shots = createShots({ world, consist });
-  const cameraman = createCameraman({ camera, shots, streamer, world });
-
-  const state = {
-    sFront: track.sOfZ(START_Z), speed: CRUISE, time: 0, timeScale: 1, manualDrive: false,
-    exposureAdapt: 1, snapExposure: true, jumped: false, valleyBase: null, throttle: 0,
-  };
-
-  const camContext = () => ({
-    sFront: state.sFront,
-    speed: state.speed,
-    apply(s) {
-      state.sFront = s;
-      consist.update(s, state.time, state.speed);
-      origin.update(consist.vehicles[0].position.z);
-    },
+  const controller = createRideController({
+    camera, world, consist, streamer, moduleList, track, origin, tod, atmosphere, lighting,
+    renderer, post, terrain, canvas, startZ: START_Z, cruiseSpeed: CRUISE,
   });
-
-  cameraman.on('cut', (id) => {
-    state.snapExposure = true;
-    for (const m of moduleList) m.onCut?.(id);
-  });
-  cameraman.on('jump', () => { state.jumped = true; });
-
+  const { shots, cameraman, state, camContext, frame, step, render } = controller;
   let controls = null;
-  const { frame, step, render } = createRideLoop({
-    state,
-    getThrottle: () => controls?.throttle ?? 0,
-    cameraman, camContext, consist, origin, tod, shots, track, atmosphere,
-    lighting, renderer, post, terrain, streamer, world, moduleList, camera, canvas,
-  });
 
   // ---------------------------------------------------------------- loading
   const nextFrame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
@@ -157,6 +130,7 @@ async function boot() {
     onGesture: () => audio.start?.(),
   });
   controls = rideControls;
+  controller.setControls(controls);
 
   const frameRunner = createFrameRunner({ renderer, step, render, hud, state, cameraman, perf });
   const startLoop = () => frameRunner.start();
