@@ -26,13 +26,12 @@ import { createControls } from './ui/controls.js';
 import { createHud } from './ui/hud.js';
 import { createLoader } from './ui/loader.js';
 import { createFilm } from './capture/film.js';
-import { clamp } from './core/math.js';
 import { readRideConfig } from './core/app-config.js';
 import { createRideLoop } from './app/ride-loop.js';
-import { summarizeSamples, meanMetric, worstFrames } from './app/performance.js';
 import { createShotComposer } from './app/shot-composer.js';
 import { createWorldModules } from './app/create-world-modules.js';
 import { createRenderBootstrap } from './app/render-bootstrap.js';
+import { createRideApi } from './app/ride-api.js';
 
 const config = readRideConfig(location.search);
 const HUD = config.hud;
@@ -253,52 +252,17 @@ async function boot() {
     waitForWorld, step, nextFrame, defaultSpeed: CRUISE, defaultBase: START_Z,
   });
 
-  Object.assign(window.__ride, {
-    compose: shotComposer.compose,
-    setTime(t) { tod.set(t); state.envDirty = true; },
-    setTimeScale(s) { state.timeScale = s; },
-    setSpeed(v) { state.speed = clamp(v, 0, MAX_SPEED); },
-    setShot(id) { state.timeScale = 1; cameraman.select(camContext(), id); },
-    setDirector(on) { state.timeScale = 1; cameraman.setDirector(camContext(), on); controls.syncDirector(); },
-    info: () => ({
-      shot: cameraman.shotId, director: cameraman.director, travelling: cameraman.travelling, s: state.sFront,
-      z: track.zOfS(state.sFront), speed: state.speed, tod: tod.t, camera: cameraman.truePosition.toArray(),
-    }),
-    stats: () => ({
-      drawCalls: renderer.info.render.drawCalls, triangles: renderer.info.render.triangles,
-      geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures, gpuMs,
-      fps: Math.round(1000 / (recent.reduce((a, s) => a + s.interval, 0) / Math.max(1, recent.length))),
-    }),
-    perfStart({ director = true } = {}) {
-      perf.samples.length = 0; perf.cuts = 0; perf.drawCalls = 0; perf.triangles = 0;
-      state.timeScale = 1;
-      if (director) { cameraman.setDirector(camContext(), true); controls.syncDirector(); }
-      perf.on = true;
-    },
-    perfPeek() {
-      return {
-        fps: Math.round(1000 / meanMetric(recent, 'interval')),
-        cpu: meanMetric(recent, 'cpu'), gpu: meanMetric(recent, 'gpu'), shot: cameraman.shotId, tod: tod.t.toFixed(2),
-      };
-    },
-    perfStop() {
-      perf.on = false;
-      const samples = perf.samples.slice(2);
-      const shotsSeen = {};
-      for (const s of samples) (shotsSeen[s.shot] ||= []).push(s);
-      const worst = worstFrames(samples);
-      return {
-        all: summarizeSamples(samples), shots: Object.fromEntries(Object.entries(shotsSeen).map(([k, v]) => [k, summarizeSamples(v)])),
-        cuts: perf.cuts, jumps: perf.jumps, drawCalls: perf.drawCalls, triangles: perf.triangles, worst,
-      };
-    },
-    modules, world, consist, scene, camera, renderer, post, atmosphere, lighting, tod, cameraman, streamer,
+  const rideApi = createRideApi({
+    state, cameraman, camContext, tod, track, renderer, recent, perf, modules, world, consist,
+    scene, camera, post, atmosphere, lighting, streamer, controls,
+    compose: shotComposer.compose, maxSpeed: MAX_SPEED, gpuMs: () => gpuMs,
   });
+  Object.assign(window.__ride, rideApi);
   cameraman.on('jump', () => { if (perf.on) perf.jumps++; });
   // Frame-by-frame rendering of the film (tools/render-video.mjs); idle unless that tool asks for it.
   window.__ride.film = createFilm({
     renderer, post, world, camera, cameraman, streamer, modules, audio: modules.audio, state, frame, tod, step, render,
-    compose: (options) => window.__ride.compose(options), resume: startLoop,
+    compose: rideApi.compose, resume: startLoop,
   });
 
   // The same hook the world-check script drives.
