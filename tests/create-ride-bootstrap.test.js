@@ -6,7 +6,7 @@ function makeOptions(overrides = {}) {
   const calls = [];
   const renderer = {
     backend: { device: { adapterInfo: { vendor: 'test-vendor', architecture: 'test-arch' } } },
-    domElement: {}, dispose: () => calls.push(['rendererDispose']),
+    domElement: { remove: () => calls.push(['canvasRemove']) }, dispose: () => calls.push(['rendererDispose']),
     setAnimationLoop: (callback) => calls.push(['animationLoop', callback]),
   };
   const canvas = renderer.domElement;
@@ -66,8 +66,8 @@ test('cleans up renderer and viewport if world-feature initialization fails', as
     },
   });
   await assert.rejects(createRideBootstrap(rig.options), /feature failed/);
-  assert.deepEqual(rig.calls.slice(-4).map(([name]) => name), [
-    'partialModuleDispose', 'viewportDispose', 'animationLoop', 'rendererDispose',
+  assert.deepEqual(rig.calls.slice(-5).map(([name]) => name), [
+    'partialModuleDispose', 'viewportDispose', 'canvasRemove', 'animationLoop', 'rendererDispose',
   ]);
 });
 
@@ -85,7 +85,7 @@ test('disposes modules, streamer, viewport, and renderer in reverse ownership or
   boot.addCleanup(() => rig.calls.push(['lateCleanup']));
   boot.dispose();
   boot.dispose();
-  assert.deepEqual(rig.calls.slice(-6).map(([name]) => name), [
-    'lateCleanup', 'moduleDispose', 'streamerDispose', 'viewportDispose', 'animationLoop', 'rendererDispose',
+  assert.deepEqual(rig.calls.slice(-7).map(([name]) => name), [
+    'lateCleanup', 'moduleDispose', 'streamerDispose', 'viewportDispose', 'canvasRemove', 'animationLoop', 'rendererDispose',
   ]);
 });
