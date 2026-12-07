@@ -9,6 +9,7 @@ const GESTURE_MS = 120;
 function requestBank({ BankWorkerClass, buildBankFn }) {
   let worker = null;
   let settled = false;
+  let fallbackStarted = false;
   let resolvePromise, rejectPromise;
   const promise = new Promise((resolve, reject) => { resolvePromise = resolve; rejectPromise = reject; });
   const settle = (bank, error = null) => {
@@ -20,7 +21,8 @@ function requestBank({ BankWorkerClass, buildBankFn }) {
   };
   // If workers are blocked, render in small slices here instead.
   const fallback = () => {
-    if (settled) return;
+    if (settled || fallbackStarted) return;
+    fallbackStarted = true;
     worker?.terminate();
     worker = null;
     buildBankFn().then(settle, (error) => settle(null, error));

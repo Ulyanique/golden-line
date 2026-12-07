@@ -11,6 +11,15 @@ class FakeDocument {
   }
 }
 
+const fakeContext = (onCreate = () => {}) => class FakeAudioContext {
+  state = 'suspended';
+  closeCount = 0;
+  resume() { this.state = 'running'; return Promise.resolve(); }
+  suspend() { return Promise.resolve(); }
+  close() { this.closeCount++; this.state = 'closed'; return Promise.resolve(); }
+  constructor() { onCreate(this); }
+};
+
 test('audio dispose cancels bank worker, removes visibility listener, and closes context once', async () => {
   const documentRef = new FakeDocument();
   let worker;
@@ -21,16 +30,8 @@ test('audio dispose cancels bank worker, removes visibility listener, and closes
     constructor() { worker = this; }
   }
   const contexts = [];
-  class FakeAudioContext {
-    state = 'suspended';
-    closeCount = 0;
-    resume() { this.state = 'running'; return Promise.resolve(); }
-    suspend() { return Promise.resolve(); }
-    close() { this.closeCount++; this.state = 'closed'; return Promise.resolve(); }
-    constructor() { contexts.push(this); }
-  }
   const sound = await createAudio({ world: {}, consist: {} }, {
-    AudioContextClass: FakeAudioContext,
+    AudioContextClass: fakeContext((context) => contexts.push(context)),
     BankWorkerClass: FakeWorker,
     buildBankFn: async () => ({}),
     createEngineFn: () => { throw new Error('bank should remain pending'); },
@@ -48,4 +49,37 @@ test('audio dispose cancels bank worker, removes visibility listener, and closes
   assert.equal(contexts[0].closeCount, 1);
   sound.start();
   assert.equal(contexts.length, 1);
+});
+
+test('worker failure starts only one fallback bank build and reports fallback rejection', async () => {
+  let worker;
+  class FakeWorker {
+    postMessage() {}
+    terminate() {}
+    constructor() { worker = this; }
+  }
+  let rejectBuild;
+  let builds = 0;
+  const sound = await createAudio({ world: {}, consist: {} }, {
+    AudioContextClass: fakeContext(),
+    BankWorkerClass: FakeWorker,
+    buildBankFn: () => { builds++; return new Promise((_resolve, reject) => { rejectBuild = reject; }); },
+    createEngineFn: () => ({}),
+    documentRef: new FakeDocument(),
+  });
+  let warnings = 0;
+  const warn = console.warn;
+  console.warn = () => { warnings++; };
+  try {
+    worker.onerror({ preventDefault() {} });
+    worker.onerror({ preventDefault() {} });
+    assert.equal(builds, 1);
+    rejectBuild(new Error('bank build failed'));
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(sound.debug().unavailable, true);
+    assert.equal(warnings, 1);
+  } finally {
+    console.warn = warn;
+    sound.dispose();
+  }
 });
