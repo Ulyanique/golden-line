@@ -31,6 +31,7 @@ import { createWorldModules } from './app/create-world-modules.js';
 import { createRenderBootstrap } from './app/render-bootstrap.js';
 import { createRideApi } from './app/ride-api.js';
 import { createRideUi } from './app/create-ride-ui.js';
+import { createFrameRunner } from './app/frame-runner.js';
 
 const config = readRideConfig(location.search);
 const HUD = config.hud;
@@ -168,35 +169,6 @@ async function boot() {
 
   // ---------------------------------------------------------------- main loop
   const perf = { on: false, samples: [], cuts: 0, jumps: 0, drawCalls: 0, triangles: 0 };
-  let gpuMs = 0;
-  let last = performance.now();
-  let lastCut = cameraman.cuts;
-  const recent = [];
-
-  function loop() {
-    const now = performance.now();
-    const interval = now - last;
-    last = now;
-    const dt = Math.min(interval / 1000, 1 / 20);
-    const t0 = performance.now();
-    step(state.manualDrive ? 0 : dt * state.timeScale);
-    render();
-    hud.update(now);
-    const cpu = performance.now() - t0;
-    if (renderer.backend.trackTimestamp) renderer.resolveTimestampsAsync('render').then((ms) => { if (ms) gpuMs = ms; });
-    const sample = { interval, cpu, gpu: gpuMs, shot: cameraman.shotId, travelling: cameraman.travelling, at: now };
-    recent.push(sample);
-    if (recent.length > 120) recent.shift();
-    if (perf.on) {
-      if (cameraman.cuts !== lastCut) { perf.cuts++; sample.cut = true; }
-      perf.samples.push(sample);
-      perf.drawCalls = Math.max(perf.drawCalls, renderer.info.render.drawCalls);
-      perf.triangles = Math.max(perf.triangles, renderer.info.render.triangles);
-    }
-    lastCut = cameraman.cuts;
-  }
-
-  const startLoop = () => { last = performance.now(); renderer.setAnimationLoop(loop); };
 
   // ---------------------------------------------------------------- controls
   const audio = modules.audio;
@@ -207,6 +179,9 @@ async function boot() {
   });
   controls = rideControls;
 
+  const frameRunner = createFrameRunner({ renderer, step, render, hud, state, cameraman, perf });
+  const startLoop = () => frameRunner.start();
+
   // ---------------------------------------------------------------- tool and capture API
   const shotComposer = createShotComposer({
     state, cameraman, camContext, tod, shots, track, streamer, consist, origin,
@@ -214,9 +189,9 @@ async function boot() {
   });
 
   const rideApi = createRideApi({
-    state, cameraman, camContext, tod, track, renderer, recent, perf, modules, world, consist,
+    state, cameraman, camContext, tod, track, renderer, recent: frameRunner.recent, perf, modules, world, consist,
     scene, camera, post, atmosphere, lighting, streamer, controls,
-    compose: shotComposer.compose, maxSpeed: MAX_SPEED, gpuMs: () => gpuMs,
+    compose: shotComposer.compose, maxSpeed: MAX_SPEED, gpuMs: () => frameRunner.gpuMs,
   });
   Object.assign(window.__ride, rideApi);
   cameraman.on('jump', () => { if (perf.on) perf.jumps++; });
