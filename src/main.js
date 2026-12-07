@@ -29,6 +29,7 @@ import { clamp } from './core/math.js';
 import { readRideConfig } from './core/app-config.js';
 import { createRideLoop } from './app/ride-loop.js';
 import { summarizeSamples, meanMetric, worstFrames } from './app/performance.js';
+import { createShotComposer } from './app/shot-composer.js';
 
 const config = readRideConfig(location.search);
 const HUD = config.hud;
@@ -293,61 +294,13 @@ async function boot() {
   });
 
   // ---------------------------------------------------------------- tool and capture API
-  let composing = Promise.resolve();
-  async function composeNow({ shot = 'drone', time = null, at = 0, speed = CRUISE, base = START_Z, from = null, fromZ = null, keepRunning = false, passOffset = 0, ...rigOptions }) {
-    state.manualDrive = true;
-    if (cameraman.director) cameraman.setDirector(camContext(), false);
-    if (time !== null) tod.set(time);
-    state.speed = speed;
-    const spec = shots.list[shot];
-    let s = track.sOfZ(base);
-    const probe = { sFront: s, speed };
-    if (fromZ !== null) s = track.sOfZ(fromZ);   // engine front at this world depth
-    else if (from !== null) s = from;            // engine front at this arc length
-    else if (!spec.fits(probe)) s = spec.place(probe) ?? s;
-    let z = track.zOfS(s);
-    streamer.setFocus(z);
-    state.sFront = s;
-    consist.update(s, state.time, speed);
-    origin.update(z);
-    await waitForWorld(z, 600, 1600);
-    // The beside-the-rails camera takes its spot from where the train is when the shot is composed.
-    const spot = shot === 'trackside' ? spec.spotFor(state.sFront, speed) : null;
-    if (spot !== null && at === 'pass') at = (spot - state.sFront - 13) / speed + passOffset;
-    cameraman.compose(camContext(), shot, rigOptions);
-    if (at < 0) {
-      // A long lead-in starts before the composed position: the camera has its spot, so the train goes back along the line.
-      state.sFront += at * speed;
-      at = 0;
-      consist.update(state.sFront, state.time, speed);
-      origin.update(track.zOfS(state.sFront));
-      streamer.setFocus(track.zOfS(state.sFront));
-      await waitForWorld(track.zOfS(state.sFront), 600, 1600);
-    }
-    state.jumped = true;
-    step(0);
-    for (let t = 0; t < at - 1e-6; t += 1 / 60) {
-      step(1 / 60);
-      if (!streamer.isReady(track.zOfS(state.sFront), 300, 700)) streamer.apply(4);
-    }
-    if (time !== null) { tod.set(time); step(0); }
-    z = track.zOfS(state.sFront);
-    await waitForWorld(z, 600, 1500);
-    state.snapExposure = shot !== 'tunnel';
-    state.envDirty = true;
-    step(0);
-    await nextFrame(); await nextFrame(); await nextFrame();
-    state.manualDrive = false;
-    state.timeScale = keepRunning ? 1 : 0;
-    const passGap = spot === null ? null : Math.round((spot - state.sFront) * 10) / 10;   // metres the engine still has to run to the camera
-    return { s: state.sFront, z, camera: cameraman.truePosition.toArray().map((v) => Math.round(v * 10) / 10), shot, passGap };
-  }
+  const shotComposer = createShotComposer({
+    state, cameraman, camContext, tod, shots, track, streamer, consist, origin,
+    waitForWorld, step, nextFrame, defaultSpeed: CRUISE, defaultBase: START_Z,
+  });
 
   Object.assign(window.__ride, {
-    compose(options = {}) {
-      composing = composing.then(() => composeNow(options), () => composeNow(options));
-      return composing;
-    },
+    compose: shotComposer.compose,
     setTime(t) { tod.set(t); state.envDirty = true; },
     setTimeScale(s) { state.timeScale = s; },
     setSpeed(v) { state.speed = clamp(v, 0, MAX_SPEED); },
