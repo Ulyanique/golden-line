@@ -25,11 +25,13 @@ export function createRideController({
     },
   });
 
-  cameraman.on('cut', (id) => {
-    state.snapExposure = true;
-    for (const module of moduleList) module.onCut?.(id);
-  });
-  cameraman.on('jump', () => { state.jumped = true; });
+  const unsubscribe = [
+    cameraman.on('cut', (id) => {
+      state.snapExposure = true;
+      for (const module of moduleList) module.onCut?.(id);
+    }),
+    cameraman.on('jump', () => { state.jumped = true; }),
+  ].filter((dispose) => typeof dispose === 'function');
 
   let controls = null;
   const loop = rideLoopFactory({
@@ -43,5 +45,6 @@ export function createRideController({
     shots, cameraman, state, camContext,
     frame: loop.frame, step: loop.step, render: loop.render,
     setControls(value) { controls = value; },
+    dispose() { while (unsubscribe.length) unsubscribe.pop()(); controls = null; },
   };
 }

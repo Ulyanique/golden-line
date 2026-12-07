@@ -12,7 +12,10 @@ test('owns movement state, camera events, and dynamic control input', () => {
   const moduleList = [{ onCut: (id) => calls.push(['moduleCut', id]) }];
   const shots = {};
   const cameraman = {
-    on: (name, callback) => events.set(name, callback),
+    on: (name, callback) => {
+      events.set(name, callback);
+      return () => events.delete(name);
+    },
   };
   let loopOptions;
   const controller = createRideController({
@@ -48,4 +51,9 @@ test('owns movement state, camera events, and dynamic control input', () => {
   assert.equal(controller.state.sFront, 145);
   assert.deepEqual(calls.find(([name]) => name === 'trainUpdate'), ['trainUpdate', 145, 3, 22]);
   assert.deepEqual(calls.at(-1), ['originUpdate', 900]);
+
+  controller.dispose();
+  controller.dispose();
+  assert.equal(events.size, 0);
+  assert.equal(loopOptions.getThrottle(), 0);
 });

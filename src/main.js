@@ -73,6 +73,7 @@ async function boot() {
     camera, world, consist, streamer, moduleList, track, origin, tod, atmosphere, lighting,
     renderer, post, terrain, canvas, startZ: START_Z, cruiseSpeed: CRUISE,
   });
+  addCleanup(() => controller.dispose?.());
   const { shots, cameraman, state, camContext, frame, step, render } = controller;
   let controls = null;
 
