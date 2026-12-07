@@ -22,8 +22,6 @@ import { createConsist } from './train/consist.js';
 import { createShots } from './camera/shots.js';
 import { createCameraman } from './camera/cameraman.js';
 import { OPENING, PRESETS } from './camera/presets.js';
-import { createControls } from './ui/controls.js';
-import { createHud } from './ui/hud.js';
 import { createLoader } from './ui/loader.js';
 import { createFilm } from './capture/film.js';
 import { readRideConfig } from './core/app-config.js';
@@ -32,6 +30,7 @@ import { createShotComposer } from './app/shot-composer.js';
 import { createWorldModules } from './app/create-world-modules.js';
 import { createRenderBootstrap } from './app/render-bootstrap.js';
 import { createRideApi } from './app/ride-api.js';
+import { createRideUi } from './app/create-ride-ui.js';
 
 const config = readRideConfig(location.search);
 const HUD = config.hud;
@@ -201,50 +200,12 @@ async function boot() {
 
   // ---------------------------------------------------------------- controls
   const audio = modules.audio;
-  controls = createControls({
-    element: canvas,
-    hud: HUD,
+  const { controls: rideControls, hud } = createRideUi({
+    enabled: HUD, element: canvas, world, topSpeed: MAX_SPEED, trainLength: consist.length,
+    audio, cameraman, camContext, state, tod, track,
     onGesture: () => audio.start?.(),
-    onSelect: (id) => cameraman.select(camContext(), id),
-    onCab: () => {
-      const into = cameraman.targetId !== 'cab';
-      cameraman.select(camContext(), into ? 'cab' : 'drone');
-      return into;
-    },
-    onDirector: () => cameraman.setDirector(camContext(), !cameraman.director),
-    onMute: () => audio.toggleMute?.() ?? false,
-    onLook: (dx, dy) => cameraman.addLook(dx, dy),
-    isDirector: () => cameraman.director,
-    isPhoto: () => hud.photo,
-    onPhoto: () => hud.togglePhoto(),
-    onLeavePhoto: () => hud.setPhoto(false),
   });
-  const hud = createHud({
-    enabled: HUD,
-    world,
-    topSpeed: MAX_SPEED,
-    trainLength: consist.length,
-    onGesture: () => audio.start?.(),
-    read: () => ({
-      t: tod.t, stars: tod.params.stars, sFront: state.sFront, speed: state.speed,
-      valley: world.terrain.biomeAt(track.zOfS(state.sFront)).viaduct,
-    }),
-    inCab: () => cameraman.targetId === 'cab',
-    sound: {
-      state() {
-        const d = audio.debug?.();
-        if (!d || d.unavailable) return 'none';
-        if (d.muted) return 'off';
-        return d.audio?.state === 'running' ? 'on' : 'waiting';   // browsers hold sound until a first click or key
-      },
-      toggle() {
-        const d = audio.debug?.();
-        if (!d) return;
-        if (d.audio?.state === 'running') audio.toggleMute();
-        else { audio.start(); if (d.muted) audio.toggleMute(); }
-      },
-    },
-  });
+  controls = rideControls;
 
   // ---------------------------------------------------------------- tool and capture API
   const shotComposer = createShotComposer({
