@@ -32,6 +32,7 @@ import { createRenderBootstrap } from './app/render-bootstrap.js';
 import { createRideApi } from './app/ride-api.js';
 import { createRideUi } from './app/create-ride-ui.js';
 import { createFrameRunner } from './app/frame-runner.js';
+import { createViewport } from './app/create-viewport.js';
 
 const config = readRideConfig(location.search);
 const HUD = config.hud;
@@ -63,24 +64,17 @@ async function boot() {
   const canvas = renderer.domElement;
   document.body.appendChild(canvas);
 
-  const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.5, 14000);
-  camera.layers.enable(LAYER.NO_REFLECT);
-
-  function resize() {
-    renderer.setPixelRatio(pixelRatioFor(innerWidth, innerHeight));
-    renderer.setSize(innerWidth, innerHeight);
-    camera.aspect = innerWidth / innerHeight;
-    camera.updateProjectionMatrix();
-  }
-  resize();
+  const viewport = createViewport({
+    THREE, renderer, noReflectLayer: LAYER.NO_REFLECT, pixelRatioFor,
+  });
+  const { scene, camera } = viewport;
 
   await loader.stage('survey');
   const textures = createNoiseTextures();
   const atmosphere = createAtmosphere({ renderer, scene, textures });
   const lighting = createLighting({ scene, camera, renderer, atmosphere });
   const post = createPipeline({ renderer, scene, camera });
-  addEventListener('resize', () => { resize(); lighting.cameraChanged(); });
+  viewport.onResize(() => lighting.cameraChanged());
 
   const tod = createTimeOfDay({ start: config.startTime, speed: config.daySpeed });
   atmosphere.apply(tod.params);
