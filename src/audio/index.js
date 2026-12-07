@@ -8,30 +8,33 @@ import { createEngine } from './engine.js';
 const GESTURE_MS = 120;
 
 function requestBank() {
-  return new Promise((resolve) => {
-    let worker = null;
-    let settled = false;
-    const settle = (bank) => {
-      settled = true;
-      worker?.terminate();
-      resolve(bank);
-    };
-    // If workers are blocked, render in small slices here instead.
-    const fallback = () => {
-      if (settled) return;
-      settled = true;
-      worker?.terminate();
-      buildBank().then(resolve);
-    };
-    try {
-      worker = new BankWorker();
-      worker.onmessage = (event) => settle(event.data);
-      worker.onerror = (event) => { event.preventDefault(); fallback(); };
-      worker.postMessage('render');
-    } catch {
-      fallback();
-    }
-  });
+  let worker = null;
+  let settled = false;
+  let resolvePromise, rejectPromise;
+  const promise = new Promise((resolve, reject) => { resolvePromise = resolve; rejectPromise = reject; });
+  const settle = (bank, error = null) => {
+    if (settled) return;
+    settled = true;
+    worker?.terminate();
+    if (error) rejectPromise(error);
+    else resolvePromise(bank);
+  };
+  // If workers are blocked, render in small slices here instead.
+  const fallback = () => {
+    if (settled) return;
+    worker?.terminate();
+    worker = null;
+    buildBank().then(settle, (error) => settle(null, error));
+  };
+  try {
+    worker = new BankWorker();
+    worker.onmessage = (event) => settle(event.data);
+    worker.onerror = (event) => { event.preventDefault(); fallback(); };
+    worker.postMessage('render');
+  } catch {
+    fallback();
+  }
+  return { promise, cancel: () => settle(null) };
 }
 
 export async function create(ctx) {
@@ -46,6 +49,23 @@ export async function create(ctx) {
   let unavailable = !AudioContextClass;
   let reported = false;
   let sleepTimer = 0;
+  let disposed = false;
+  const timers = new Set();
+  const listeners = new AbortController();
+  const bankRequest = unavailable ? null : requestBank();
+
+  function clearTimer(id) {
+    clearTimeout(id);
+    timers.delete(id);
+  }
+  function later(callback, delay) {
+    const id = setTimeout(() => {
+      timers.delete(id);
+      if (!disposed) callback();
+    }, delay);
+    timers.add(id);
+    return id;
+  }
 
   const level = () => (muted || document.hidden ? 0 : 1);
 
@@ -61,11 +81,11 @@ export async function create(ctx) {
   function wire() {
     if (wiring || !audio || !bank || unavailable) return;
     wiring = true;
-    setTimeout(() => {
+    later(() => {
       try {
         engine = createEngine(audio, { bank, world: ctx.world, consist: ctx.consist, deferImpulses: true });
         engine.setLevel(level(), 0.4);
-        engine.graph.impulseJobs.forEach((job, i) => setTimeout(job, 90 * (i + 1)));
+        engine.graph.impulseJobs.forEach((job, i) => later(job, 90 * (i + 1)));
       } catch (error) {
         fail(error);
       }
@@ -73,11 +93,15 @@ export async function create(ctx) {
   }
 
   // Not awaited: the picture never waits for the sound.
-  if (!unavailable) requestBank().then((result) => { bank = result; wire(); }).catch(fail);
+  bankRequest?.promise.then((result) => {
+    if (disposed || !result) return;
+    bank = result;
+    wire();
+  }).catch((error) => { if (!disposed) fail(error); });
 
   /** Called on every key press and click; only the first does the real work. */
   function start() {
-    if (unavailable) return;
+    if (disposed || unavailable) return;
     if (!audio) {
       try {
         audio = new AudioContextClass({ latencyHint: 'interactive', sampleRate: IMPULSE_RATE });
@@ -98,21 +122,21 @@ export async function create(ctx) {
   // A hidden tab freezes the picture, so the sound fades out and rests with it.
   document.addEventListener('visibilitychange', () => {
     if (!audio) return;
-    clearTimeout(sleepTimer);
+    clearTimer(sleepTimer);
     if (document.hidden) {
       engine?.setLevel(0, 0.05);
-      sleepTimer = setTimeout(() => audio.suspend().catch(() => {}), 350);
+      sleepTimer = later(() => audio.suspend().catch(() => {}), 350);
     } else {
       audio.resume().catch(() => {});
       engine?.jump();
       engine?.setLevel(level(), 0.25);
     }
-  });
+  }, { signal: listeners.signal });
 
   return {
     start,
     update(frame) {
-      if (!engine || audio.state !== 'running') return;
+      if (disposed || !engine || audio.state !== 'running') return;
       try {
         engine.update(frame);
       } catch (error) {
@@ -132,6 +156,19 @@ export async function create(ctx) {
       muted = !muted;
       engine?.setLevel(level(), muted ? 0.035 : 0.12);
       return muted;
+    },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      bankRequest?.cancel();
+      listeners.abort();
+      for (const timer of timers) clearTimeout(timer);
+      timers.clear();
+      sleepTimer = 0;
+      const context = audio;
+      audio = null;
+      engine = null;
+      if (context && context.state !== 'closed') context.close?.().catch(() => {});
     },
     /** For capture and test tools. */
     debug: () => ({ audio, engine, bank, muted, unavailable }),
