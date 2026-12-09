@@ -7,6 +7,7 @@ import { TUNNEL_HALF_W, TUNNEL_SPRING, TUNNEL_CROWN } from '../world/config.js';
 import { mulberry32 } from '../core/rng.js';
 import { clamp, lerp, smoothstep, saturate } from '../core/math.js';
 import { ATLAS_VARIANTS, WISPY_FIRST } from './puff-atlas.js';
+import { samplePlumeBillow } from './plume-billows.js';
 
 export const CAPACITY = 1900;
 const CORE = 0, KNUCKLE = 1, COCK = 2, VALVE = 3, BURST = 4, JET = 5, WISP = 6, SWELL = 7, MOUTH = 8;
@@ -48,23 +49,7 @@ export function createPlume({ world, consist }) {
   // die first, where the trail tears apart.
   const billow = { size: 1, ox: 0, oy: 0, oz: 0, life: 1, dens: 1 };
   let billowPhase = 0;
-  const hash = (i, k) => {
-    let x = Math.imul((i + 1) ^ Math.imul(k, 374761393), 2654435761);
-    x ^= x >>> 15; x = Math.imul(x, 2246822519); x ^= x >>> 13;
-    return (x >>> 0) / 4294967296;
-  };
-  const gulpSize = (i) => { const big = hash(i, 1); return 0.62 + 0.46 * hash(i, 2) + 0.56 * big * big * big; };
-  const gulpDensity = (i) => (hash(i, 7) < 0.13 ? 0.68 : 0.86 + 0.26 * hash(i, 8));
-  function setBillow(phase) {
-    const i = Math.floor(phase), t = phase - i;
-    const f = t * t * (3 - 2 * t), j = i + 1;
-    billow.size = lerp(gulpSize(i), gulpSize(j), f);
-    billow.ox = (lerp(hash(i, 3), hash(j, 3), f) - 0.5) * 1.2;
-    billow.oy = (lerp(hash(i, 4), hash(j, 4), f) - 0.47) * 0.76;
-    billow.oz = (lerp(hash(i, 5), hash(j, 5), f) - 0.5) * 0.7;
-    billow.life = 0.74 + 0.48 * lerp(hash(i, 6), hash(j, 6), f);
-    billow.dens = lerp(gulpDensity(i), gulpDensity(j), f);
-  }
+
 
   // -------------------------------------------------------------- locomotive pose at any distance
   const fa = {}, fb = {};
@@ -382,7 +367,7 @@ export function createPlume({ world, consist }) {
 
     // Gulps of exhaust: about four a second at speed. Most of each gulp's steam leaves in its middle.
     billowPhase += h * lerp(1.7, 2.5, smoothstep(3, 17, speed)) * (1 + 0.4 * noise.noise1(t * 1.9, 91));
-    setBillow(billowPhase);
+    samplePlumeBillow(billowPhase, billow);
     const swell = Math.sin((billowPhase % 1) * Math.PI);
     const gulp = 0.87 + 0.26 * swell * swell;
 
