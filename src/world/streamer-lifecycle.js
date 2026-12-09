@@ -1,12 +1,12 @@
 /** Fail queued work when no worker remains able to service it. */
-export function rejectQueuedJobsIfUnavailable({ pool, queue, jobs }) {
+export function rejectQueuedJobsIfUnavailable({ pool, queue, jobs, onError = () => {} }) {
   if (pool.some((slot) => !slot.failed)) return false;
   const error = new Error('all chunk workers have failed');
   while (queue.length) {
     const job = queue.shift();
     const pending = jobs.get(job.id);
     jobs.delete(job.id);
-    pending?.reject(error);
+    try { pending?.reject(error); } catch (failure) { try { onError(failure); } catch {} }
   }
   return true;
 }
@@ -20,19 +20,19 @@ export function failStreamerWorker({ slot, jobs, error, onError = () => {} }) {
   const job = jobs.get(slot.jobId);
   jobs.delete(slot.jobId);
   slot.jobId = null;
-  job?.reject(failure);
+  try { job?.reject(failure); } catch (rejectError) { try { onError(rejectError); } catch {} }
   try { slot.worker.terminate(); } catch (cleanupError) { try { onError(cleanupError); } catch {} }
   return true;
 }
 
 /** Remove a queued job and settle its promise when it is no longer needed. */
-export function cancelQueuedJob({ queue, jobs }, id, reason) {
+export function cancelQueuedJob({ queue, jobs, onError = () => {} }, id, reason) {
   const index = queue.findIndex((job) => job.id === id);
   if (index < 0) return false;
   queue.splice(index, 1);
   const pending = jobs.get(id);
   jobs.delete(id);
-  pending?.reject(reason);
+  try { pending?.reject(reason); } catch (failure) { try { onError(failure); } catch {} }
   return true;
 }
 

@@ -74,8 +74,9 @@ test('worker failure rejects its active job and retires worker only once', () =>
   assert.deepEqual(calls, [['reject', 'worker crashed'], 'terminate']);
 
   const brokenSlot = { busy: true, jobId: 1, failed: false, worker: { terminate() { throw new Error('terminate failed'); } } };
-  failStreamerWorker({ slot: brokenSlot, jobs: new Map(), error: 'worker failed', onError: (e) => errors.push(e.message) });
-  assert.deepEqual(errors, ['terminate failed']);
+  const brokenJobs = new Map([[1, { reject() { throw new Error('reject callback failed'); } }]]);
+  failStreamerWorker({ slot: brokenSlot, jobs: brokenJobs, error: 'worker failed', onError: (e) => errors.push(e.message) });
+  assert.deepEqual(errors, ['reject callback failed', 'terminate failed']);
 });
 
 test('only rejects the remaining queue once every worker has failed', () => {
@@ -88,4 +89,14 @@ test('only rejects the remaining queue once every worker has failed', () => {
   assert.equal(queue.length, 0);
   assert.equal(jobs.size, 0);
   assert.deepEqual(calls, [[1, 'all chunk workers have failed'], [2, 'all chunk workers have failed']]);
+
+  const errors = [];
+  const badQueue = [{ id: 7 }, { id: 8 }];
+  const badJobs = new Map([
+    [7, { reject() { throw new Error('first reject failed'); } }],
+    [8, { reject() { calls.push(['second rejected']); } }],
+  ]);
+  assert.doesNotThrow(() => rejectQueuedJobsIfUnavailable({ pool: [{ failed: true }], queue: badQueue, jobs: badJobs, onError: (e) => errors.push(e.message) }));
+  assert.deepEqual(errors, ['first reject failed']);
+  assert.deepEqual(calls.at(-1), ['second rejected']);
 });
