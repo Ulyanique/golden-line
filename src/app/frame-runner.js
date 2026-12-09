@@ -18,7 +18,11 @@ export function createFrameRunner({ renderer, step, render, hud, state, camerama
     hud.update(time);
     const cpu = now() - started;
     if (renderer.backend.trackTimestamp) {
-      renderer.resolveTimestampsAsync('render').then((value) => { if (value) gpuMs = value; });
+      try {
+        Promise.resolve(renderer.resolveTimestampsAsync('render'))
+          .then((value) => { if (!disposed && value) gpuMs = value; })
+          .catch(() => {}); // GPU timing is diagnostic; a rejected query must not break the ride.
+      } catch { /* A synchronous timestamp-query failure is also non-fatal. */ }
     }
     const sample = { interval, cpu, gpu: gpuMs, shot: cameraman.shotId, travelling: cameraman.travelling, at: time };
     recent.push(sample);

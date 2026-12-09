@@ -59,6 +59,28 @@ test('dispose stops the animation loop, is idempotent, and makes retained callba
   assert.equal(rig.perf.samples.length, 1);
 });
 
+test('ignores stale GPU timing results after disposal and absorbs query failures', async () => {
+  let finishTiming;
+  const rig = rigWithTime([0, 10, 12, 30, 33]);
+  // Replace the timing query with a controllable promise after the rig is assembled.
+  let queries = 0;
+  rig.renderer.resolveTimestampsAsync = () => {
+    queries++;
+    return new Promise((resolve) => { finishTiming = resolve; });
+  };
+  rig.runner.start();
+  rig.renderer.loop();
+  assert.equal(queries, 1);
+  rig.runner.dispose();
+  finishTiming(12);
+  await Promise.resolve();
+  assert.equal(rig.runner.gpuMs, 0);
+  rig.renderer.resolveTimestampsAsync = () => Promise.reject(new Error('timestamp unavailable'));
+  assert.doesNotThrow(() => rig.runner.loop());
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(rig.runner.gpuMs, 0);
+});
+
 test('caps large frame deltas, freezes manual driving, and retains only 120 recent samples', () => {
   let calls = 0;
   const now = () => {
