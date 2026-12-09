@@ -22,7 +22,8 @@ export async function createRideWorld({
   const streamer = own('streamer', createStreamer(world));
   const terrainMaterial = own('terrainMaterial', createTerrainMaterial({ textures, atmosphere }));
   const terrain = own('terrain', createTerrainChunks({ scene, origin, material: terrainMaterial, trackY: track.Y }));
-  streamer.onChunk(terrain);
+  const unsubscribeTerrain = streamer.onChunk(terrain);
+  onResource({ dispose: unsubscribeTerrain }, 'terrainSubscription');
 
   const context = {
     THREE, renderer, scene, camera, post, world, consist, origin, streamer, atmosphere, lighting, textures, tod,

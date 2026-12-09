@@ -11,7 +11,10 @@ test('assembles shared render/world systems and registers terrain with streaming
   const post = {}, tod = { params: { sunElevation: 5 } };
   const track = { Y: () => 12 }, world = { track, terrain: {} }, consist = {}, origin = {};
   const terrainMaterial = {}, terrain = {};
-  const streamer = { onChunk: (value) => calls.push(['onChunk', value]) };
+  const streamer = { onChunk: (value) => {
+    calls.push(['onChunk', value]);
+    return () => calls.push(['offChunk', value]);
+  } };
   const params = config.query;
   const resources = [];
   const result = await createRideWorld({
@@ -48,6 +51,8 @@ test('assembles shared render/world systems and registers terrain with streaming
   assert.equal(result.track, track);
   assert.equal(result.terrain, terrain);
   assert.deepEqual(resources.map(([name]) => name), [
-    'textures', 'atmosphere', 'lighting', 'post', 'tod', 'world', 'consist', 'origin', 'streamer', 'terrainMaterial', 'terrain',
+    'textures', 'atmosphere', 'lighting', 'post', 'tod', 'world', 'consist', 'origin', 'streamer', 'terrainMaterial', 'terrain', 'terrainSubscription',
   ]);
+  resources.at(-1)[1].dispose();
+  assert.deepEqual(calls.at(-1), ['offChunk', terrain]);
 });
