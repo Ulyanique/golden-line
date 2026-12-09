@@ -3,10 +3,14 @@ export function createDisposalStack({ onError = () => {} } = {}) {
   const disposers = [];
   let disposed = false;
 
+  function report(error) {
+    try { onError(error); } catch { /* Cleanup must not be interrupted by its error reporter. */ }
+  }
+
   function add(dispose) {
     if (typeof dispose !== 'function') return;
     if (disposed) {
-      try { dispose(); } catch (error) { onError(error); }
+      try { dispose(); } catch (error) { report(error); }
       return;
     }
     disposers.push(dispose);
@@ -16,7 +20,7 @@ export function createDisposalStack({ onError = () => {} } = {}) {
     if (disposed) return;
     disposed = true;
     while (disposers.length) {
-      try { disposers.pop()(); } catch (error) { onError(error); }
+      try { disposers.pop()(); } catch (error) { report(error); }
     }
   }
 
