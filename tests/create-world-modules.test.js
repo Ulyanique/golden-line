@@ -24,12 +24,18 @@ test('creates modules in deterministic order and connects chunk/segment streamin
     })],
     ['empty', async () => null],
   ];
-  const { modules, moduleList } = await createWorldModules({
+  const { modules, moduleList, dispose } = await createWorldModules({
     context: ctx,
     loader: { stage: async (name) => stages.push(name) },
     streamer: {
-      onChunk: (handler) => chunkHandlers.push(handler),
-      onSegment: (handler) => segmentHandlers.push(handler),
+      onChunk: (handler) => {
+        chunkHandlers.push(handler);
+        return () => chunkHandlers.splice(chunkHandlers.indexOf(handler), 1);
+      },
+      onSegment: (handler) => {
+        segmentHandlers.push(handler);
+        return () => segmentHandlers.splice(segmentHandlers.indexOf(handler), 1);
+      },
     },
     log: (message) => logs.push(message),
     onModule: (module, name) => created.push([name, module]),
@@ -56,6 +62,10 @@ test('creates modules in deterministic order and connects chunk/segment streamin
   ]);
   assert.equal(logs.length, 3);
   assert.match(logs[0], /^terrainActors ready in \d+ ms$/);
+  dispose();
+  dispose();
+  assert.equal(chunkHandlers.length, 0);
+  assert.equal(segmentHandlers.length, 0);
 });
 
 test('propagates initialization failures and does not initialize later systems', async () => {

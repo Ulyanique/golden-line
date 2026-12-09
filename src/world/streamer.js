@@ -166,9 +166,21 @@ export function createStreamer(world, { workers = Math.max(2, Math.min(5, (navig
 
   return {
     /** Subscribers: { add(data), remove(index) } */
-    onChunk(listener) { chunkListeners.push(listener); },
+    onChunk(listener) {
+      chunkListeners.push(listener);
+      return () => {
+        const index = chunkListeners.indexOf(listener);
+        if (index >= 0) chunkListeners.splice(index, 1);
+      };
+    },
     /** Subscribers: { add(seg, waterData), remove(seg) } */
-    onSegment(listener) { segmentListeners.push(listener); },
+    onSegment(listener) {
+      segmentListeners.push(listener);
+      return () => {
+        const index = segmentListeners.indexOf(listener);
+        if (index >= 0) segmentListeners.splice(index, 1);
+      };
+    },
     /** The first entry is the train; extra entries preload places the director is about to cut to. */
     setFocus(...zs) { focus = zs; sync(); },
     apply,

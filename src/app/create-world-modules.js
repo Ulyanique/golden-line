@@ -10,19 +10,31 @@ export async function createWorldModules({ context, loader, streamer, factories,
   }
 
   const moduleList = Object.values(modules);
+  const unsubscribe = [];
   for (const module of moduleList) {
     if (module.addChunk) {
-      streamer.onChunk({
+      const remove = streamer.onChunk({
         add: (data) => module.addChunk(data),
         remove: (index) => module.removeChunk(index),
       });
+      if (typeof remove === 'function') unsubscribe.push(remove);
     }
     if (module.addSegment) {
-      streamer.onSegment({
+      const remove = streamer.onSegment({
         add: (segment, water) => module.addSegment(segment, water),
         remove: (segment) => module.removeSegment(segment),
       });
+      if (typeof remove === 'function') unsubscribe.push(remove);
     }
   }
-  return { modules, moduleList };
+  let disposed = false;
+  return {
+    modules,
+    moduleList,
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      while (unsubscribe.length) unsubscribe.pop()();
+    },
+  };
 }

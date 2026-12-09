@@ -51,6 +51,7 @@ export async function createRideBootstrap({
       onModule: ownModule,
     });
     for (const module of systems.moduleList) ownModule(module);
+    disposal.add(() => systems.dispose?.());
     return { renderer, canvas, viewport, scene, camera, ...world, ...systems, signal: abortController.signal, dispose, addCleanup: disposal.add };
   } catch (error) {
     dispose();
