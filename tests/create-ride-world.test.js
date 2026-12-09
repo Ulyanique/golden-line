@@ -54,5 +54,7 @@ test('assembles shared render/world systems and registers terrain with streaming
     'textures', 'atmosphere', 'lighting', 'post', 'tod', 'world', 'consist', 'origin', 'streamer', 'terrainMaterial', 'terrain', 'terrainSubscription',
   ]);
   resources.at(-1)[1].dispose();
+  resources.at(-1)[1].dispose();
   assert.deepEqual(calls.at(-1), ['offChunk', terrain]);
+  assert.equal(calls.filter(([name]) => name === 'offChunk').length, 1);
 });

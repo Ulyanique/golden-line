@@ -34,7 +34,11 @@ export async function createWorldModules({ context, loader, streamer, factories,
     dispose() {
       if (disposed) return;
       disposed = true;
-      while (unsubscribe.length) unsubscribe.pop()();
+      const errors = [];
+      while (unsubscribe.length) {
+        try { unsubscribe.pop()(); } catch (error) { errors.push(error); }
+      }
+      if (errors.length) throw new AggregateError(errors, 'failed to unsubscribe world modules');
     },
   };
 }

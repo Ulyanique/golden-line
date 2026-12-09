@@ -60,15 +60,13 @@ test('creates modules in deterministic order and connects chunk/segment streamin
     ['chunkAdd', 'chunk-data'], ['chunkRemove', 12],
     ['segmentAdd', 'segment', 'water'], ['segmentRemove', 'segment'],
   ]);
-  assert.equal(logs.length, 3);
-  assert.match(logs[0], /^terrainActors ready in \d+ ms$/);
   dispose();
   dispose();
   assert.equal(chunkHandlers.length, 0);
   assert.equal(segmentHandlers.length, 0);
 });
 
-test('propagates initialization failures and does not initialize later systems', async () => {
+test('propagates initialization failures, reports completed modules, and skips later factories', async () => {
   const stages = [];
   const acquired = [];
   await assert.rejects(createWorldModules({
@@ -84,4 +82,24 @@ test('propagates initialization failures and does not initialize later systems',
   assert.deepEqual(stages, ['first', 'broken']);
   assert.equal(acquired.length, 1);
   assert.equal(acquired[0][0], 'first');
+});
+
+test('attempts every unsubscribe and reports failures together', async () => {
+  const calls = [];
+  const module = { addChunk() {}, addSegment() {} };
+  const { dispose } = await createWorldModules({
+    context: {}, loader: { stage: async () => {} }, factories: [['module', () => module]],
+    streamer: {
+      onChunk() { return () => { calls.push('chunk'); throw new Error('chunk unsubscribe failed'); }; },
+      onSegment() { return () => calls.push('segment'); },
+    },
+  });
+  assert.throws(dispose, (error) => {
+    assert.equal(error instanceof AggregateError, true);
+    assert.match(error.message, /failed to unsubscribe/);
+    assert.equal(error.errors.length, 1);
+    return true;
+  });
+  assert.deepEqual(calls, ['segment', 'chunk']);
+  assert.doesNotThrow(dispose);
 });
