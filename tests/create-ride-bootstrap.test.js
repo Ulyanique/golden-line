@@ -91,3 +91,17 @@ test('disposes modules, streamer, viewport, and renderer in reverse ownership or
     'lateCleanup', 'moduleDispose', 'streamerDispose', 'viewportDispose', 'canvasRemove', 'animationLoop', 'rendererDispose',
   ]);
 });
+
+test('renderer disposal still runs if stopping the animation loop throws', async () => {
+  const rig = makeOptions({
+    createWorldModulesImpl: async () => ({ modules: {}, moduleList: [] }),
+    log: (...args) => rig.calls.push(['log', ...args]),
+  });
+  const boot = await createRideBootstrap(rig.options);
+  rig.renderer.setAnimationLoop = (callback) => {
+    if (callback === null) throw new Error('loop stop failed');
+  };
+  boot.dispose();
+  assert.ok(rig.calls.some(([name]) => name === 'rendererDispose'));
+  assert.ok(rig.calls.some(([name, message]) => name === 'log' && message === '[ride] cleanup failed:'));
+});

@@ -19,7 +19,8 @@ export async function createRideBootstrap({
   try {
     await loader.stage('boiler');
     renderer = await createRenderer({ trackTimestamp: config.perf });
-    disposal.add(() => { renderer.setAnimationLoop?.(null); renderer.dispose?.(); });
+    disposal.add(() => renderer.dispose?.());
+    disposal.add(() => renderer.setAnimationLoop?.(null));
     const adapter = renderer.backend.device.adapterInfo;
     log(`adapter ${adapter?.vendor ?? 'unknown'} ${adapter?.architecture ?? ''}`);
     const canvas = renderer.domElement;
