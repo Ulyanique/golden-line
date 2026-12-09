@@ -24,8 +24,8 @@ export async function createRideBootstrap({
     const adapter = renderer.backend.device.adapterInfo;
     log(`adapter ${adapter?.vendor ?? 'unknown'} ${adapter?.architecture ?? ''}`);
     const canvas = renderer.domElement;
-    document.body.appendChild(canvas);
     disposal.add(() => canvas.remove?.());
+    document.body.appendChild(canvas);
 
     viewport = createViewport({ THREE, renderer, noReflectLayer: LAYER.NO_REFLECT, pixelRatioFor });
     disposal.add(() => viewport.dispose?.());

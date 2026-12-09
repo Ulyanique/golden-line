@@ -105,3 +105,15 @@ test('renderer disposal still runs if stopping the animation loop throws', async
   assert.ok(rig.calls.some(([name]) => name === 'rendererDispose'));
   assert.ok(rig.calls.some(([name, message]) => name === 'log' && message === '[ride] cleanup failed:'));
 });
+
+test('removes canvas if document insertion partially succeeds then throws', async () => {
+  const rig = makeOptions({
+    document: { body: { appendChild(node) {
+      rig.calls.push(['append', node]);
+      throw new Error('DOM insertion failed');
+    } } },
+  });
+  await assert.rejects(createRideBootstrap(rig.options), /DOM insertion failed/);
+  assert.ok(rig.calls.some(([name]) => name === 'canvasRemove'));
+  assert.ok(rig.calls.some(([name]) => name === 'rendererDispose'));
+});
