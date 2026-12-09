@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cancelQueuedJob, createStreamerDisposer } from '../src/world/streamer-lifecycle.js';
+import { cancelQueuedJob, createStreamerDisposer, failStreamerWorker } from '../src/world/streamer-lifecycle.js';
 
 function makeState() {
   const calls = [];
@@ -41,7 +41,7 @@ test('continues terminating workers when a job rejector or worker termination th
   assert.equal(rig.pool.every((slot) => !slot.busy), true);
 });
 
-test('cancels queued work once and rejects its promise with the supplied reason', async () => {
+test('cancels queued work once and rejects its promise with the supplied reason', () => {
   const calls = [];
   const queue = [{ id: 3 }, { id: 4 }];
   const jobs = new Map([
@@ -54,4 +54,26 @@ test('cancels queued work once and rejects its promise with the supplied reason'
   assert.deepEqual(queue, [{ id: 4 }]);
   assert.deepEqual(calls, [['reject', 'no longer wanted']]);
   assert.equal(jobs.has(3), false);
+});
+
+test('worker failure rejects its active job and retires worker only once', () => {
+  const calls = [];
+  const errors = [];
+  const slot = {
+    busy: true, jobId: 8, failed: false,
+    worker: { terminate() { calls.push('terminate'); } },
+  };
+  const jobs = new Map([[8, { reject: (error) => calls.push(['reject', error.message]) }]]);
+  const error = new Error('worker crashed');
+  assert.equal(failStreamerWorker({ slot, jobs, error }), true);
+  assert.equal(failStreamerWorker({ slot, jobs, error }), false);
+  assert.equal(slot.busy, false);
+  assert.equal(slot.jobId, null);
+  assert.equal(slot.failed, true);
+  assert.equal(jobs.size, 0);
+  assert.deepEqual(calls, [['reject', 'worker crashed'], 'terminate']);
+
+  const brokenSlot = { busy: true, jobId: 1, failed: false, worker: { terminate() { throw new Error('terminate failed'); } } };
+  failStreamerWorker({ slot: brokenSlot, jobs: new Map(), error: 'worker failed', onError: (e) => errors.push(e.message) });
+  assert.deepEqual(errors, ['terminate failed']);
 });

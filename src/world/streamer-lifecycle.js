@@ -1,3 +1,17 @@
+/** Fail the job currently assigned to one worker and retire that worker. */
+export function failStreamerWorker({ slot, jobs, error, onError = () => {} }) {
+  if (slot.failed) return false;
+  slot.failed = true;
+  slot.busy = false;
+  const failure = error instanceof Error ? error : new Error(error?.message || 'chunk worker failed');
+  const job = jobs.get(slot.jobId);
+  jobs.delete(slot.jobId);
+  slot.jobId = null;
+  job?.reject(failure);
+  try { slot.worker.terminate(); } catch (cleanupError) { try { onError(cleanupError); } catch {} }
+  return true;
+}
+
 /** Remove a queued job and settle its promise when it is no longer needed. */
 export function cancelQueuedJob({ queue, jobs }, id, reason) {
   const index = queue.findIndex((job) => job.id === id);
@@ -26,8 +40,11 @@ export function createStreamerDisposer({ pool, jobs, queue, chunkListeners, segm
     chunks.clear();
     segments.clear();
     for (const slot of pool) {
-      try { slot.worker.terminate(); } catch (failure) { try { onError(failure); } catch {} }
+      if (!slot.failed) {
+        try { slot.worker.terminate(); } catch (failure) { try { onError(failure); } catch {} }
+      }
       slot.busy = false;
+      slot.jobId = null;
     }
   };
 }

@@ -2,7 +2,7 @@
 // segment-owned things (water, structures) are announced to subscribers, at most a little per frame.
 import ChunkWorker from './chunk-worker.js?worker&inline';
 import { CHUNK_LEN } from './config.js';
-import { cancelQueuedJob, createStreamerDisposer } from './streamer-lifecycle.js';
+import { cancelQueuedJob, createStreamerDisposer, failStreamerWorker } from './streamer-lifecycle.js';
 
 const BEHIND = 1100;
 const AHEAD = 2500;
@@ -19,29 +19,49 @@ export function createStreamer(world, { workers = Math.max(2, Math.min(5, (navig
 
   for (let i = 0; i < workers; i++) {
     const worker = new ChunkWorker();
-    const slot = { worker, busy: false };
+    const slot = { worker, busy: false, failed: false, jobId: null };
     worker.onmessage = (event) => {
       if (disposed) return;
       slot.busy = false;
+      slot.jobId = null;
       const { id, data, error } = event.data;
       const job = jobs.get(id);
       jobs.delete(id);
       if (job) { if (error) job.reject(new Error(error)); else job.resolve(data); }
       pump();
     };
-    worker.onerror = (event) => { if (!disposed) console.error('[streamer] worker error', event.message); };
+    worker.onerror = (event) => {
+      if (disposed) return;
+      event.preventDefault?.();
+      failStreamerWorker({
+        slot, jobs, error: new Error(event.message || 'chunk worker failed'),
+        onError: (error) => console.error('[streamer] worker cleanup failed:', error),
+      });
+      pump();
+    };
     worker.postMessage({ type: 'init', seed: world.seed });
     pool.push(slot);
   }
 
   function pump() {
     if (disposed) return;
+    if (pool.every((slot) => slot.failed)) {
+      const failure = new Error('all chunk workers have failed');
+      while (queue.length) {
+        const job = queue.shift();
+        const pending = jobs.get(job.id);
+        jobs.delete(job.id);
+        pending?.reject(failure);
+      }
+      return;
+    }
     for (const slot of pool) {
-      if (slot.busy || !queue.length) continue;
+      if (slot.failed || slot.busy || !queue.length) continue;
       let best = 0;
       for (let i = 1; i < queue.length; i++) if (queue[i].priority < queue[best].priority) best = i;
       const [job] = queue.splice(best, 1);
       slot.busy = true;
+      slot.jobId = job.id;
       slot.worker.postMessage({ type: job.type, index: job.index, id: job.id });
     }
   }
