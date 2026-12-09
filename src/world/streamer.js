@@ -2,6 +2,7 @@
 // segment-owned things (water, structures) are announced to subscribers, at most a little per frame.
 import ChunkWorker from './chunk-worker.js?worker&inline';
 import { CHUNK_LEN } from './config.js';
+import { createStreamerDisposer } from './streamer-lifecycle.js';
 
 const BEHIND = 1100;
 const AHEAD = 2500;
@@ -14,11 +15,13 @@ export function createStreamer(world, { workers = Math.max(2, Math.min(5, (navig
   const jobs = new Map();   // id -> { resolve, reject }
   const queue = [];         // { id, type, index, priority }
   let nextId = 1;
+  let disposed = false;
 
   for (let i = 0; i < workers; i++) {
     const worker = new ChunkWorker();
     const slot = { worker, busy: false };
     worker.onmessage = (event) => {
+      if (disposed) return;
       slot.busy = false;
       const { id, data, error } = event.data;
       const job = jobs.get(id);
@@ -26,12 +29,13 @@ export function createStreamer(world, { workers = Math.max(2, Math.min(5, (navig
       if (job) { if (error) job.reject(new Error(error)); else job.resolve(data); }
       pump();
     };
-    worker.onerror = (event) => console.error('[streamer] worker error', event.message);
+    worker.onerror = (event) => { if (!disposed) console.error('[streamer] worker error', event.message); };
     worker.postMessage({ type: 'init', seed: world.seed });
     pool.push(slot);
   }
 
   function pump() {
+    if (disposed) return;
     for (const slot of pool) {
       if (slot.busy || !queue.length) continue;
       let best = 0;
@@ -54,6 +58,10 @@ export function createStreamer(world, { workers = Math.max(2, Math.min(5, (navig
   const chunks = new Map();    // index -> { state: 'queued'|'ready'|'live', data, job }
   const segments = new Map();  // segIndex -> { seg, state, water, job }
   let focus = [0];
+  const disposeResources = createStreamerDisposer({
+    pool, jobs, queue, chunkListeners, segmentListeners, chunks, segments,
+    onError: (error) => console.error('[streamer] cleanup failed:', error),
+  });
 
   const chunkRange = (z, behind, ahead) => [Math.floor((z - behind) / CHUNK_LEN), Math.floor((z + ahead) / CHUNK_LEN)];
 
@@ -77,6 +85,7 @@ export function createStreamer(world, { workers = Math.max(2, Math.min(5, (navig
   }
 
   function sync() {
+    if (disposed) return;
     const wanted = wantedChunks();
     for (const [index, priority] of wanted) {
       let c = chunks.get(index);
@@ -132,6 +141,7 @@ export function createStreamer(world, { workers = Math.max(2, Math.min(5, (navig
 
   /** Hand finished work to the renderer. `budget` limits uploads per frame to avoid hitches. */
   function apply(budget = 1) {
+    if (disposed) return 0;
     let done = 0;
     const ready = [];
     for (const [index, c] of chunks) if (c.state === 'ready') ready.push([index, c]);
@@ -167,6 +177,7 @@ export function createStreamer(world, { workers = Math.max(2, Math.min(5, (navig
   return {
     /** Subscribers: { add(data), remove(index) } */
     onChunk(listener) {
+      if (disposed) return () => {};
       chunkListeners.push(listener);
       return () => {
         const index = chunkListeners.indexOf(listener);
@@ -175,6 +186,7 @@ export function createStreamer(world, { workers = Math.max(2, Math.min(5, (navig
     },
     /** Subscribers: { add(seg, waterData), remove(seg) } */
     onSegment(listener) {
+      if (disposed) return () => {};
       segmentListeners.push(listener);
       return () => {
         const index = segmentListeners.indexOf(listener);
@@ -182,10 +194,14 @@ export function createStreamer(world, { workers = Math.max(2, Math.min(5, (navig
       };
     },
     /** The first entry is the train; extra entries preload places the director is about to cut to. */
-    setFocus(...zs) { focus = zs; sync(); },
+    setFocus(...zs) { if (!disposed) { focus = zs; sync(); } },
     apply,
     isReady,
     get pending() { return queue.length + pool.filter((s) => s.busy).length; },
-    dispose() { for (const slot of pool) slot.worker.terminate(); },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      disposeResources();
+    },
   };
 }
