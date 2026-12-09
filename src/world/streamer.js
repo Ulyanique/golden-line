@@ -2,7 +2,7 @@
 // segment-owned things (water, structures) are announced to subscribers, at most a little per frame.
 import ChunkWorker from './chunk-worker.js?worker&inline';
 import { CHUNK_LEN } from './config.js';
-import { cancelQueuedJob, createStreamerDisposer, failStreamerWorker } from './streamer-lifecycle.js';
+import { cancelQueuedJob, createStreamerDisposer, failStreamerWorker, rejectQueuedJobsIfUnavailable } from './streamer-lifecycle.js';
 
 const BEHIND = 1100;
 const AHEAD = 2500;
@@ -45,16 +45,7 @@ export function createStreamer(world, { workers = Math.max(2, Math.min(5, (navig
 
   function pump() {
     if (disposed) return;
-    if (pool.every((slot) => slot.failed)) {
-      const failure = new Error('all chunk workers have failed');
-      while (queue.length) {
-        const job = queue.shift();
-        const pending = jobs.get(job.id);
-        jobs.delete(job.id);
-        pending?.reject(failure);
-      }
-      return;
-    }
+    if (rejectQueuedJobsIfUnavailable({ pool, queue, jobs })) return;
     for (const slot of pool) {
       if (slot.failed || slot.busy || !queue.length) continue;
       let best = 0;

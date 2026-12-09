@@ -1,3 +1,16 @@
+/** Fail queued work when no worker remains able to service it. */
+export function rejectQueuedJobsIfUnavailable({ pool, queue, jobs }) {
+  if (pool.some((slot) => !slot.failed)) return false;
+  const error = new Error('all chunk workers have failed');
+  while (queue.length) {
+    const job = queue.shift();
+    const pending = jobs.get(job.id);
+    jobs.delete(job.id);
+    pending?.reject(error);
+  }
+  return true;
+}
+
 /** Fail the job currently assigned to one worker and retire that worker. */
 export function failStreamerWorker({ slot, jobs, error, onError = () => {} }) {
   if (slot.failed) return false;
