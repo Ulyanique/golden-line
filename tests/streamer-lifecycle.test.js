@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cancelQueuedJob, createStreamerDisposer, failStreamerWorker, rejectQueuedJobsIfUnavailable } from '../src/world/streamer-lifecycle.js';
+import { cancelQueuedJob, createStreamerDisposer, failStreamerWorker, notifyStreamListeners, rejectQueuedJobsIfUnavailable } from '../src/world/streamer-lifecycle.js';
 
 function makeState() {
   const calls = [];
@@ -77,6 +77,20 @@ test('worker failure rejects its active job and retires worker only once', () =>
   const brokenJobs = new Map([[1, { reject() { throw new Error('reject callback failed'); } }]]);
   failStreamerWorker({ slot: brokenSlot, jobs: brokenJobs, error: 'worker failed', onError: (e) => errors.push(e.message) });
   assert.deepEqual(errors, ['reject callback failed', 'terminate failed']);
+});
+
+test('continues notifying stream subscribers when one module throws', () => {
+  const calls = [];
+  const errors = [];
+  const listeners = [
+    { add: (value) => calls.push(['first', value]) },
+    { add() { throw new Error('module add failed'); } },
+    { add: (value) => calls.push(['last', value]) },
+  ];
+  const failures = notifyStreamListeners(listeners, 'add', ['chunk'], (error) => errors.push(error.message));
+  assert.equal(failures, 1);
+  assert.deepEqual(calls, [['first', 'chunk'], ['last', 'chunk']]);
+  assert.deepEqual(errors, ['module add failed']);
 });
 
 test('only rejects the remaining queue once every worker has failed', () => {

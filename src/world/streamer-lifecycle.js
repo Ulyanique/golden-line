@@ -1,3 +1,16 @@
+/** Notify every subscriber while containing individual module failures. */
+export function notifyStreamListeners(listeners, method, args, onError = () => {}) {
+  let failures = 0;
+  for (const listener of listeners) {
+    try { listener[method]?.(...args); }
+    catch (error) {
+      failures++;
+      try { onError(error); } catch {}
+    }
+  }
+  return failures;
+}
+
 /** Fail queued work when no worker remains able to service it. */
 export function rejectQueuedJobsIfUnavailable({ pool, queue, jobs, onError = () => {} }) {
   if (pool.some((slot) => !slot.failed)) return false;

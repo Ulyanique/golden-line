@@ -2,7 +2,7 @@
 // segment-owned things (water, structures) are announced to subscribers, at most a little per frame.
 import ChunkWorker from './chunk-worker.js?worker&inline';
 import { CHUNK_LEN } from './config.js';
-import { cancelQueuedJob, createStreamerDisposer, failStreamerWorker, rejectQueuedJobsIfUnavailable } from './streamer-lifecycle.js';
+import { cancelQueuedJob, createStreamerDisposer, failStreamerWorker, notifyStreamListeners, rejectQueuedJobsIfUnavailable } from './streamer-lifecycle.js';
 
 const BEHIND = 1100;
 const AHEAD = 2500;
@@ -136,7 +136,7 @@ export function createStreamer(world, { workers = Math.max(2, Math.min(5, (navig
       if (wanted.has(index)) continue;
       const z = (index + 0.5) * CHUNK_LEN;
       if (focus.some((f) => z > f - BEHIND - KEEP_MARGIN && z < f + AHEAD + KEEP_MARGIN)) continue;
-      if (c.state === 'live') for (const l of chunkListeners) l.remove(index);
+      if (c.state === 'live') notifyStreamListeners(chunkListeners, 'remove', [index], (error) => console.error('[streamer] chunk removal failed:', error));
       if (c.state === 'queued') cancelQueued(c.jobId, new Error(`chunk ${index} is no longer needed`));
       chunks.delete(index);
     }
@@ -162,7 +162,7 @@ export function createStreamer(world, { workers = Math.max(2, Math.min(5, (navig
     }
     for (const [index, entry] of segments) {
       if (wantedSeg.has(index)) continue;
-      if (entry.state === 'live') for (const l of segmentListeners) l.remove(entry.seg);
+      if (entry.state === 'live') notifyStreamListeners(segmentListeners, 'remove', [entry.seg], (error) => console.error('[streamer] segment removal failed:', error));
       if (entry.state === 'queued') cancelQueued(entry.jobId, new Error(`segment ${index} is no longer needed`));
       segments.delete(index);
     }
@@ -183,14 +183,14 @@ export function createStreamer(world, { workers = Math.max(2, Math.min(5, (navig
       });
       for (const [index, c] of ready) {
         if (done >= budget) break;
-        for (const l of chunkListeners) l.add(c.data);
+        notifyStreamListeners(chunkListeners, 'add', [c.data], (error) => console.error('[streamer] chunk add failed:', error));
         c.state = 'live'; c.data = null; done++;
       }
     }
     for (const entry of segments.values()) {
       if (done >= budget) break;
       if (entry.state !== 'ready') continue;
-      for (const l of segmentListeners) l.add(entry.seg, entry.water);
+      notifyStreamListeners(segmentListeners, 'add', [entry.seg, entry.water], (error) => console.error('[streamer] segment add failed:', error));
       entry.state = 'live'; entry.water = null; done++;
     }
     return done;
