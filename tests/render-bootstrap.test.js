@@ -86,6 +86,35 @@ test('dispose cancels pending one-shot rendering and prevents later callbacks', 
   rig.dispose();
 });
 
+test('does not continue warm-up after disposal while compilation is pending', async () => {
+  let finishCompile;
+  const rig = createHarness({
+    post: { scenePass: { compileAsync: () => new Promise((resolve) => { finishCompile = resolve; }) } },
+  });
+  const warming = rig.warmUp();
+  rig.dispose();
+  finishCompile();
+  await assert.rejects(warming, /render bootstrap is disposed/);
+  assert.equal(rig.calls.some((call) => Array.isArray(call) && call[0] === 'stage'), false);
+  assert.equal(rig.calls.includes('render'), false);
+});
+
+test('stops waiting for the world after disposal once a sleep resolves', async () => {
+  let finishSleep;
+  let applies = 0;
+  const rig = createHarness({
+    streamer: { isReady: () => false, apply: () => applies++ },
+    sleep: () => new Promise((resolve) => { finishSleep = resolve; }),
+  });
+  const waiting = rig.waitForWorld(5);
+  assert.equal(applies, 1);
+  const rejected = assert.rejects(waiting, /render bootstrap is disposed/);
+  rig.dispose();
+  finishSleep();
+  await rejected;
+  assert.equal(applies, 1);
+});
+
 test('restores scene and module warm-up flags when the first render throws', async () => {
   const mesh = { isLight: false, visible: false, frustumCulled: true };
   const rig = createHarness({

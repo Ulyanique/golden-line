@@ -6,13 +6,18 @@ export function createRenderBootstrap({
 }) {
   let disposed = false;
   let pendingRender = null;
+  const assertActive = () => {
+    if (disposed) throw new Error('render bootstrap is disposed');
+  };
 
   async function waitForWorld(z, behind = 600, ahead = 1500, timeoutMs = 25000) {
     const until = now() + timeoutMs;
+    assertActive();
     while (!streamer.isReady(z, behind, ahead)) {
       streamer.apply(6);
       if (now() > until) { log('[ride] world streaming timed out'); break; }
       await sleep(16);
+      assertActive();
     }
   }
 
@@ -41,8 +46,11 @@ export function createRenderBootstrap({
 
   /** Compile and draw each material variant once while the loading screen is still visible. */
   async function warmUp() {
+    assertActive();
     await post.scenePass.compileAsync(renderer);
+    assertActive();
     await loader.stage('frames');
+    assertActive();
     const changed = [];
     try {
       for (const module of moduleList) module.warmup?.(true);
