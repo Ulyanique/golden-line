@@ -6,6 +6,7 @@ import { hashFloat } from '../core/rng.js';
 import { lin } from '../core/math.js';
 import { TUNNEL_HALF_W, TUNNEL_SPRING } from '../world/config.js';
 import { COLUMNS } from '../world/chunk.js';
+import { createBatter, createDrawnGround } from './tunnel-geometry.js';
 
 const R = TUNNEL_HALF_W;
 const SPRING = TUNNEL_SPRING;
@@ -335,7 +336,7 @@ function* buildPortal({ helpers, materials }, seg, emit, zp, out, zRef) {
 
   // ---- relief: rock-faced courses and buttresses standing proud of the batters ----
   for (const s of [-1, 1]) {
-    const face = batter(wings[s], s, liftAt);
+    const face = createBatter(wings[s], s, liftAt);
     for (let j = 0; j < wings[s].length - 1; j++) {
       const from = wings[s][j].ww, to = wings[s][j + 1].ww;
       const slope = face.length((from + to) / 2);
@@ -378,7 +379,7 @@ function* buildPortal({ helpers, materials }, seg, emit, zp, out, zRef) {
 
   // ---- rock breaking out of the cutting beyond the ends of the wing walls ----
   const openSky = skyline(helpers, zp, out);
-  const bedded = drawnGround(helpers);
+  const bedded = createDrawnGround(helpers, COLUMNS);
   yield;
   for (const s of [-1, 1]) {
     // none on the side of the way out that the exit shot stands on: close to, they read as lumps
@@ -496,7 +497,7 @@ function* buildPortal({ helpers, materials }, seg, emit, zp, out, zRef) {
   yield;
   emit(w.geometry(), materials.masonry, zRef, { cast: true, name: out < 0 ? 'portal-in' : 'portal-out' });
   yield;
-  const faces = { [-1]: batter(wings[-1], -1, liftAt), [1]: batter(wings[1], 1, liftAt) };
+  const faces = { [-1]: createBatter(wings[-1], -1, liftAt), [1]: createBatter(wings[1], 1, liftAt) };
   // which way this face looks, and where it stands: its planting is drawn only for cameras on that side
   const face = (mesh) => { if (mesh) mesh.userData.face = [zp, out]; };
   const ivy = yield* buildIvy(helpers, seg, zp, out, zRef, P, horizonHigh, faces);
@@ -548,7 +549,7 @@ function skyline(helpers, zp, out) {
 function* buildBanks(helpers, seg, zp, out, zRef, P, s) {
   const w = new Writer({ aStraw: 4 });
   const { track } = helpers;
-  const ground0 = drawnGround(helpers);
+  const ground0 = createDrawnGround(helpers, COLUMNS);
   const skyAt = skyline(helpers, zp, out);
   yield;
   let n = 0;
@@ -671,7 +672,7 @@ const copingAt = (ww) => (ww < 19.6 ? 11.3 - 10.2 * Math.min(1, Math.max(0, ww /
  */
 function* buildScrub(helpers, seg, zp, out, zRef, P) {
   const w = new Writer({ aLeaf: 2 });
-  const ground = drawnGround(helpers);
+  const ground = createDrawnGround(helpers, COLUMNS);
   const skyAt = skyline(helpers, zp, out);
   yield;
   let n = 0;
@@ -725,72 +726,6 @@ function* buildScrub(helpers, seg, zp, out, zRef, P) {
     }
   }
   return w.geometry();
-}
-
-/**
- * Height (above the rail beside it) of the terrain as it is actually drawn, `d` metres from the line at
- * depth z. The mesh runs flat between rows 2.5 m apart and columns up to 1.4 m apart, so on a curving bank
- * it can stand a good hand above the analytic ground: anything bedded on that would be buried.
- */
-function drawnGround({ track, terrain }) {
-  const cache = new Map();
-  const corner = (row, i) => {
-    const key = row * 4096 + i;
-    let h = cache.get(key);
-    if (h === undefined) {
-      const z = row * 2.5;
-      h = terrain.height(track.X(z) + COLUMNS[i], z);
-      cache.set(key, h);
-    }
-    return h;
-  };
-  return (d, z) => {
-    let i = 0;
-    while (i < COLUMNS.length - 2 && COLUMNS[i + 1] < d) i++;
-    const u = Math.min(1, Math.max(0, (d - COLUMNS[i]) / (COLUMNS[i + 1] - COLUMNS[i])));
-    const row = Math.floor(z / 2.5), v = z / 2.5 - row;
-    const near = corner(row, i) + (corner(row, i + 1) - corner(row, i)) * u;
-    const far = corner(row + 1, i) + (corner(row + 1, i + 1) - corner(row + 1, i)) * u;
-    return near + (far - near) * v - track.Y(z);
-  };
-}
-
-/**
- * The face of a wing wall as a surface: `at(ww, q)` is the point `ww` metres out from the portal and a
- * fraction q of the way up the slope, with the outward normal there, in (lateral, height, out) terms.
- */
-function batter(rows, s, liftAt) {
-  const profile = (ww) => {
-    let j = 0;
-    while (j < rows.length - 2 && rows[j + 1].ww < ww) j++;
-    const A = rows[j], B = rows[j + 1];
-    const t = Math.min(1, Math.max(0, (ww - A.ww) / (B.ww - A.ww || 1)));
-    return A.pts.map(([u, v], i) => [u + (B.pts[i][0] - u) * t, v + (B.pts[i][1] - v) * t + liftAt(ww)]);
-  };
-  const measure = (pts) => pts.reduce((sum, p, i) => (i ? sum + Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) : 0), 0);
-  return {
-    side: s,
-    first: rows[0].ww,
-    last: rows[rows.length - 1].ww,
-    length: (ww) => measure(profile(ww)),
-    at(ww, q) {
-      const pts = profile(ww);
-      let left = measure(pts) * Math.min(1, Math.max(0, q));
-      let i = 1;
-      let seg = 0;
-      for (; i < pts.length - 1; i++) {
-        seg = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
-        if (left <= seg) break;
-        left -= seg;
-      }
-      const p0 = pts[i - 1], p1 = pts[i];
-      seg = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) || 1e-6;
-      const t = Math.min(1, left / seg);
-      const du = p1[0] - p0[0] || 1e-6, dv = p1[1] - p0[1];
-      const l = Math.hypot(du, dv);
-      return { u: s * (p0[0] + du * t), v: p0[1] + dv * t, ww, nu: (-s * dv) / l, nv: du / l };
-    },
-  };
 }
 
 /** One rock-faced stone bedded on a batter: a tilted, bevelled face `depth` metres proud, with its sides. */
