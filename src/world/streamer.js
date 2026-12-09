@@ -17,30 +17,38 @@ export function createStreamer(world, { workers = Math.max(2, Math.min(5, (navig
   let nextId = 1;
   let disposed = false;
 
-  for (let i = 0; i < workers; i++) {
-    const worker = new ChunkWorker();
-    const slot = { worker, busy: false, failed: false, jobId: null };
-    worker.onmessage = (event) => {
-      if (disposed) return;
-      slot.busy = false;
-      slot.jobId = null;
-      const { id, data, error } = event.data;
-      const job = jobs.get(id);
-      jobs.delete(id);
-      if (job) { if (error) job.reject(new Error(error)); else job.resolve(data); }
-      pump();
-    };
-    worker.onerror = (event) => {
-      if (disposed) return;
-      event.preventDefault?.();
-      failStreamerWorker({
-        slot, jobs, error: new Error(event.message || 'chunk worker failed'),
-        onError: (error) => console.error('[streamer] worker cleanup failed:', error),
-      });
-      pump();
-    };
-    worker.postMessage({ type: 'init', seed: world.seed });
-    pool.push(slot);
+  try {
+    for (let i = 0; i < workers; i++) {
+      const worker = new ChunkWorker();
+      const slot = { worker, busy: false, failed: false, jobId: null };
+      worker.onmessage = (event) => {
+        if (disposed) return;
+        slot.busy = false;
+        slot.jobId = null;
+        const { id, data, error } = event.data;
+        const job = jobs.get(id);
+        jobs.delete(id);
+        if (job) { if (error) job.reject(new Error(error)); else job.resolve(data); }
+        pump();
+      };
+      worker.onerror = (event) => {
+        if (disposed) return;
+        event.preventDefault?.();
+        failStreamerWorker({
+          slot, jobs, error: new Error(event.message || 'chunk worker failed'),
+          onError: (error) => console.error('[streamer] worker cleanup failed:', error),
+        });
+        pump();
+      };
+      pool.push(slot);
+      worker.postMessage({ type: 'init', seed: world.seed });
+    }
+  } catch (error) {
+    for (const slot of pool) {
+      slot.failed = true;
+      try { slot.worker.terminate(); } catch {}
+    }
+    throw error;
   }
 
   function pump() {
@@ -53,7 +61,12 @@ export function createStreamer(world, { workers = Math.max(2, Math.min(5, (navig
       const [job] = queue.splice(best, 1);
       slot.busy = true;
       slot.jobId = job.id;
-      slot.worker.postMessage({ type: job.type, index: job.index, id: job.id });
+      try {
+        slot.worker.postMessage({ type: job.type, index: job.index, id: job.id });
+      } catch (error) {
+        failStreamerWorker({ slot, jobs, error, onError: (failure) => console.error('[streamer] worker cleanup failed:', failure) });
+        pump();
+      }
     }
   }
 
