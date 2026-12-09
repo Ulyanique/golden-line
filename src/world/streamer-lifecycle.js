@@ -1,3 +1,14 @@
+/** Remove a queued job and settle its promise when it is no longer needed. */
+export function cancelQueuedJob({ queue, jobs }, id, reason) {
+  const index = queue.findIndex((job) => job.id === id);
+  if (index < 0) return false;
+  queue.splice(index, 1);
+  const pending = jobs.get(id);
+  jobs.delete(id);
+  pending?.reject(reason);
+  return true;
+}
+
 /** Create idempotent teardown for worker-backed stream state. */
 export function createStreamerDisposer({ pool, jobs, queue, chunkListeners, segmentListeners, chunks, segments, onError = () => {} }) {
   let disposed = false;

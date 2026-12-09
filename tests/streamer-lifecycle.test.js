@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createStreamerDisposer } from '../src/world/streamer-lifecycle.js';
+import { cancelQueuedJob, createStreamerDisposer } from '../src/world/streamer-lifecycle.js';
 
 function makeState() {
   const calls = [];
@@ -39,4 +39,19 @@ test('continues terminating workers when a job rejector or worker termination th
   assert.doesNotThrow(rig.dispose);
   assert.deepEqual(rig.errors, ['reject failed', 'terminate failed']);
   assert.equal(rig.pool.every((slot) => !slot.busy), true);
+});
+
+test('cancels queued work once and rejects its promise with the supplied reason', async () => {
+  const calls = [];
+  const queue = [{ id: 3 }, { id: 4 }];
+  const jobs = new Map([
+    [3, { reject: (error) => calls.push(['reject', error.message]) }],
+    [4, { reject: (error) => calls.push(['reject', error.message]) }],
+  ]);
+  const reason = new Error('no longer wanted');
+  assert.equal(cancelQueuedJob({ queue, jobs }, 3, reason), true);
+  assert.equal(cancelQueuedJob({ queue, jobs }, 3, reason), false);
+  assert.deepEqual(queue, [{ id: 4 }]);
+  assert.deepEqual(calls, [['reject', 'no longer wanted']]);
+  assert.equal(jobs.has(3), false);
 });
