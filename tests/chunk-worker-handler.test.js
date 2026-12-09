@@ -6,7 +6,12 @@ function harness(overrides = {}) {
   const calls = [];
   const dependencies = {
     createWorld: (seed) => ({ seed }),
-    buildChunk: (world, index) => ({ type: 'chunk', seed: world.seed, index, vertices: new Float32Array([1, 2]) }),
+    buildChunk: (world, index) => {
+      const vertices = new Float32Array([1, 2]);
+      const chunk = { type: 'chunk', seed: world.seed, index, vertices, shared: { vertices }, direct: vertices.buffer };
+      chunk.self = chunk;
+      return chunk;
+    },
     buildWater: (world, index) => ({ type: 'water', seed: world.seed, index }),
     postMessage: (...args) => calls.push(args),
     ...overrides,
@@ -36,6 +41,14 @@ test('reports generation failures by job id while keeping worker handler alive',
   assert.equal(rig.calls[0][0].id, 22);
   assert.match(rig.calls[0][0].error, /terrain failed/);
   assert.equal(rig.calls[0].length, 1);
+});
+
+test('rejects unknown task types instead of interpreting them as water jobs', () => {
+  const rig = harness();
+  rig.handle({ data: { type: 'init', seed: 1 } });
+  rig.handle({ data: { type: 'mystery', id: 19, index: 6 } });
+  assert.equal(rig.calls[0][0].id, 19);
+  assert.match(rig.calls[0][0].error, /unsupported worker task: mystery/);
 });
 
 test('returns a job error when generation is requested before initialization', () => {

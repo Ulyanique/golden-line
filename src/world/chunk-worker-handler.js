@@ -1,7 +1,13 @@
-function transferables(value, out = []) {
+function transferables(value, out = [], seen = new WeakSet()) {
   if (!value || typeof value !== 'object') return out;
-  if (ArrayBuffer.isView(value)) { out.push(value.buffer); return out; }
-  for (const key in value) transferables(value[key], out);
+  if (ArrayBuffer.isView(value)) {
+    if (value.buffer instanceof ArrayBuffer) out.push(value.buffer);
+    return out;
+  }
+  if (value instanceof ArrayBuffer) { out.push(value); return out; }
+  if (seen.has(value)) return out;
+  seen.add(value);
+  for (const child of Object.values(value)) transferables(child, out, seen);
   return out;
 }
 
@@ -16,6 +22,7 @@ export function createChunkWorkerHandler({ createWorld, buildChunk, buildWater, 
     }
     try {
       if (!world) throw new Error('chunk worker has not been initialized');
+      if (msg.type !== 'chunk' && msg.type !== 'water') throw new Error(`unsupported worker task: ${msg.type}`);
       const data = msg.type === 'chunk' ? buildChunk(world, msg.index) : buildWater(world, msg.index);
       postMessage({ id: msg.id, data }, [...new Set(transferables(data))]);
     } catch (error) {
