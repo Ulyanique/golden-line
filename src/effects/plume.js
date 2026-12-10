@@ -9,6 +9,7 @@ import { clamp, lerp, smoothstep, saturate } from '../core/math.js';
 import { ATLAS_VARIANTS, WISPY_FIRST } from './puff-atlas.js';
 import { samplePlumeBillow } from './plume-billows.js';
 import { createPlumeSpine } from './plume-spine.js';
+import { createLocomotivePose } from './plume-pose.js';
 
 export const CAPACITY = 1900;
 const CORE = 0, KNUCKLE = 1, COCK = 2, VALVE = 3, BURST = 4, JET = 5, WISP = 6, SWELL = 7, MOUTH = 8;
@@ -53,32 +54,7 @@ export function createPlume({ world, consist }) {
 
 
   // -------------------------------------------------------------- locomotive pose at any distance
-  const fa = {}, fb = {};
-  const pose = { x: 0, y: 0, z: 0, fx: 0, fy: 0, fz: 1, lx: 1, ly: 0, lz: 0, ux: 0, uy: 1, uz: 0 };
-  const LOCO = VEHICLE_SPECS.loco;
-  const MID = (LOCO.length / 2 - LOCO.pivotFront) / (LOCO.pivotRear - LOCO.pivotFront);
-  function locoPose(sFront) {
-    track.frameAt(sFront - LOCO.pivotFront, fa);
-    track.frameAt(sFront - LOCO.pivotRear, fb);
-    pose.x = fa.x + (fb.x - fa.x) * MID; pose.y = fa.y + (fb.y - fa.y) * MID; pose.z = fa.z + (fb.z - fa.z) * MID;
-    let fx = fa.x - fb.x, fy = fa.y - fb.y, fz = fa.z - fb.z;
-    const n = Math.hypot(fx, fy, fz) || 1;
-    fx /= n; fy /= n; fz /= n;
-    let lx = fz, lz = -fx;                            // up x forward
-    const m = Math.hypot(lx, lz) || 1;
-    lx /= m; lz /= m;
-    pose.fx = fx; pose.fy = fy; pose.fz = fz;
-    pose.lx = lx; pose.ly = 0; pose.lz = lz;
-    pose.ux = fy * lz; pose.uy = fz * lx - fx * lz; pose.uz = -fy * lx;
-    return pose;
-  }
-  const anchor = [0, 0, 0];
-  function anchorAt(p, local) {
-    anchor[0] = p.x + p.lx * local[0] + p.ux * local[1] + p.fx * local[2];
-    anchor[1] = p.y + p.ly * local[0] + p.uy * local[1] + p.fy * local[2];
-    anchor[2] = p.z + p.lz * local[0] + p.uz * local[1] + p.fz * local[2];
-    return anchor;
-  }
+  const { poseAt: locoPose, anchorAt } = createLocomotivePose(track, VEHICLE_SPECS.loco);
 
   // -------------------------------------------------------------- tunnels near the train
   let spans = [];
