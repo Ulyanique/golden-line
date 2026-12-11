@@ -95,8 +95,9 @@ const MARKUP = `
     <button type="button" class="gl-sound"></button>
   </nav>`;
 
-export function createHud({ enabled, world, read, inCab, topSpeed, trainLength, sound, onGesture }) {
-  if (!enabled) return { update() {}, show() {}, setPhoto() {}, togglePhoto() {}, get photo() { return false; } };
+export function createHud({ enabled, world, read, inCab, topSpeed, trainLength, sound, onGesture, documentRef = globalThis.document, eventTarget = globalThis, matchMediaRef = (query) => globalThis.matchMedia(query) }) {
+  const document = documentRef;
+  if (!enabled) return { update() {}, show() {}, setPhoto() {}, togglePhoto() {}, dispose() {}, get photo() { return false; } };
 
   // The way into the cab and out again. It stands apart from the rest of the HUD, which waits a moment
   // before it fades in: this one is there from the first frame.
@@ -120,7 +121,7 @@ export function createHud({ enabled, world, read, inCab, topSpeed, trainLength, 
   document.body.appendChild(root);
   const toast = document.createElement('div');
   toast.id = 'gl-toast';
-  toast.textContent = matchMedia('(pointer: coarse)').matches
+  toast.textContent = matchMediaRef('(pointer: coarse)').matches
     ? 'Photo mode  ·  tap to bring the controls back' : 'Photo mode  ·  click, H or Esc brings the controls back';
   document.body.appendChild(toast);
 
@@ -141,8 +142,10 @@ export function createHud({ enabled, world, read, inCab, topSpeed, trainLength, 
 
   let last = -Infinity;
   let photo = false;
-  let toastTimer = 0, idleTimer = 0, dawnTimer = 0;
+  let toastTimer = 0, idleTimer = 0, dawnTimer = 0, showTimer = 0;
   let nightSince = null, lastT = null;
+  const listeners = new AbortController();
+  const listenerOptions = { signal: listeners.signal };
 
   function syncSound() {
     const state = sound.state();   // 'on' | 'off' | 'waiting' (no click yet) | 'none'
@@ -202,15 +205,15 @@ export function createHud({ enabled, world, read, inCab, topSpeed, trainLength, 
     else last = -Infinity;
     wake();
   }
-  addEventListener('pointermove', () => { if (photo) wake(); });
+  eventTarget.addEventListener('pointermove', () => { if (photo) wake(); }, listenerOptions);
 
   // A button press is not a drag on the scene, and a focused button must not swallow the ride's keys.
   const press = (button, act) => {
-    button.addEventListener('pointerdown', (e) => e.stopPropagation());
+    button.addEventListener('pointerdown', (e) => e.stopPropagation(), listenerOptions);
     button.addEventListener('click', (e) => {
       act();
       if (e.detail > 0) button.blur();
-    });
+    }, listenerOptions);
   };
   press(el.photo, () => { onGesture(); setPhoto(true); });
   press(el.sound, () => { sound.toggle(); syncSound(); });
@@ -226,10 +229,17 @@ export function createHud({ enabled, world, read, inCab, topSpeed, trainLength, 
     /** Fades in after the opening frame has had a moment to itself. */
     show(delay = 2200) {
       refresh();
-      setTimeout(() => root.classList.add('show'), delay);
+      clearTimeout(showTimer);
+      showTimer = setTimeout(() => root.classList.add('show'), delay);
     },
     setPhoto,
     togglePhoto() { setPhoto(!photo); },
+    dispose() {
+      listeners.abort();
+      clearTimeout(toastTimer); clearTimeout(idleTimer); clearTimeout(dawnTimer); clearTimeout(showTimer);
+      document.body.classList.remove('photo', 'gl-idle');
+      cabKey.remove(); root.remove(); toast.remove();
+    },
     get photo() { return photo; },
   };
 }

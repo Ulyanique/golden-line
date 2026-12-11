@@ -11,6 +11,7 @@ import { createBaker, bakeGeometry } from './bake.js';
 import { windowOutline, OVAL } from './coach.js';
 import { COACH } from './consist.js';
 import { mulberry32 } from '../core/rng.js';
+import { CEILING_PROFILE as CEIL, ceilingY } from './saloon-geometry.js';
 
 const LAYOUT = {
   color: [3, [1, 1, 1]],
@@ -29,7 +30,6 @@ const SEAT_X = COACH.seatCentreX, SEAT_Z = COACH.seatOffsetZ;
 const TABLE_TOP = FLOOR + 0.72;
 const LAMP_X = 1.16;
 
-const CEIL = [[1.31, 3.34], [1.265, 3.49], [1.12, 3.61], [0.86, 3.705], [0.55, 3.762], [0.28, 3.785], [0, 3.792]];
 /** What casts the furniture's shadows: a few hundred triangles standing in for half a million. */
 function shadowProxy() {
   const b = new Bucket({});
@@ -64,15 +64,6 @@ function shadowProxy() {
     b.add(slab(s * 1.08, s * 1.26, 3.14, 3.22, z - len / 2, z + len / 2));
   }
   return b.build();
-}
-
-function ceilingY(x) {
-  const ax = Math.abs(x);
-  for (let i = 0; i < CEIL.length - 1; i++) {
-    const [x0, y0] = CEIL[i], [x1, y1] = CEIL[i + 1];
-    if (ax <= x0 && ax >= x1) return y0 + ((x0 - ax) / (x0 - x1)) * (y1 - y0);
-  }
-  return CEIL[0][1];
 }
 
 /** A rounded box with vertices spread over every face, so it can be shaped and lit per vertex. */

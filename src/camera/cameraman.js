@@ -102,7 +102,18 @@ export function createCameraman({ camera, shots, streamer, world, seed = 11 }) {
     get cuts() { return cutCount; },
     get travelling() { return !!pending; },
     truePosition,
-    on(event, fn) { listeners[event].push(fn); },
+    on(event, fn) {
+      const eventListeners = listeners[event];
+      if (!eventListeners) return () => {};
+      eventListeners.push(fn);
+      let active = true;
+      return () => {
+        if (!active) return;
+        active = false;
+        const index = eventListeners.indexOf(fn);
+        if (index >= 0) eventListeners.splice(index, 1);
+      };
+    },
 
     start(ctx, id, opts) { begin(ctx, id, { ...opts, force: true }); },
 
