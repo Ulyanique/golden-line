@@ -15,6 +15,7 @@ import { createPortalReveal } from './tunnel-reveal.js';
 import { createWingRows } from './tunnel-wing-profile.js';
 import { createPortalStoneEmitter } from './tunnel-portal-stone.js';
 import { emitPortalVoussoirs } from './tunnel-voussoirs.js';
+import { emitPortalHoodMould } from './tunnel-hood.js';
 import { R, SPRING, FRONT, BACK, EDGE, LAMP_FREE, PORTAL_WALL, TERRAIN_COLS } from './tunnel-settings.js';
 export { LAMP_FREE } from './tunnel-settings.js';
 
@@ -92,18 +93,7 @@ function* buildPortal({ helpers, materials }, seg, emit, zp, out, zRef) {
   // ---- voussoirs, keystone and hood mould ----
   emitPortalVoussoirs(quad, { radius: R, spring: SPRING, front, frontDepth: FRONT, out, rand, sootAt });
   // hood mould: a slim projecting rib that throws a crisp curved shadow over the ring
-  const HOOD = 36;
-  for (let i = 0; i < HOOD; i++) {
-    const t0 = Math.PI - (i / HOOD) * Math.PI, t1 = Math.PI - ((i + 1) / HOOD) * Math.PI;
-    const at = (t, r) => [r * Math.cos(t), SPRING + r * Math.sin(t)];
-    const A = at(t0, R + 1.22), B = at(t1, R + 1.22), C = at(t1, R + 1.44), D = at(t0, R + 1.44);
-    const proud = FRONT + 0.3;
-    const o = { part: 2, soot: sootAt(0, 8.5) * Math.max(0, Math.sin(t0)) * 0.5 };
-    quad([[A[0], A[1], proud], [B[0], B[1], proud], [C[0], C[1], proud - 0.04], [D[0], D[1], proud - 0.04]], front, o);
-    const tm = (t0 + t1) / 2;
-    quad([[D[0], D[1], proud - 0.04], [C[0], C[1], proud - 0.04], [C[0], C[1], FRONT], [D[0], D[1], FRONT]], [Math.cos(tm), Math.sin(tm), 0], o);
-    quad([[A[0], A[1], FRONT], [B[0], B[1], FRONT], [B[0], B[1], proud], [A[0], A[1], proud]], [-Math.cos(tm), -Math.sin(tm), 0], { ...o, ao: 0.7 });
-  }
+  emitPortalHoodMould(quad, { radius: R, spring: SPRING, front, frontDepth: FRONT, sootAt });
   yield;
 
   // ---- jamb quoins and impost blocks ----
