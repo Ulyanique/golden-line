@@ -11,6 +11,7 @@ import { buildTurf } from './tunnel-turf.js';
 import { buildScrub } from './tunnel-scrub.js';
 import { buildIvy } from './tunnel-ivy.js';
 import { roughStone, rock } from './tunnel-rock.js';
+import { createPortalArchProfile } from './tunnel-portal-profile.js';
 import { R, SPRING, FRONT, BACK, EDGE, LAMP_FREE, PORTAL_WALL, TERRAIN_COLS } from './tunnel-settings.js';
 export { LAMP_FREE } from './tunnel-settings.js';
 
@@ -84,12 +85,7 @@ function* buildPortal({ helpers, materials }, seg, emit, zp, out, zRef) {
   };
 
   // ---- the wall with its arched mouth ----
-  const columns = [[-EDGE, -1.6]];
-  const SEG = 30;
-  for (let i = 0; i <= SEG; i++) {
-    const t = Math.PI - (i / SEG) * Math.PI;
-    columns.push([R * Math.cos(t), SPRING + R * Math.sin(t)]);
-  }
+  const { columns, opening } = createPortalArchProfile(R, SPRING, EDGE);
   const rows = [0, 0.34, 0.68, 1];
   const WALL_TOP = 10.5;
   const wallStrip = (u0, v0, u1, v1) => {
@@ -105,7 +101,6 @@ function* buildPortal({ helpers, materials }, seg, emit, zp, out, zRef) {
   wallStrip(7.4, -1.6, EDGE, -1.6);
 
   // reveal through the thickness of the wall, soot-black inside
-  const opening = [[-R, -1.6], ...columns.slice(1), [R, -1.6]];
   let arc = 0;
   for (let i = 0; i < opening.length - 1; i++) {
     const [u0, v0] = opening[i], [u1, v1] = opening[i + 1];
