@@ -16,6 +16,7 @@ import { createWingRows } from './tunnel-wing-profile.js';
 import { createPortalStoneEmitter } from './tunnel-portal-stone.js';
 import { emitPortalVoussoirs } from './tunnel-voussoirs.js';
 import { emitPortalHoodMould } from './tunnel-hood.js';
+import { emitPortalJambsAndPilasters } from './tunnel-pilasters.js';
 import { R, SPRING, FRONT, BACK, EDGE, LAMP_FREE, PORTAL_WALL, TERRAIN_COLS } from './tunnel-settings.js';
 export { LAMP_FREE } from './tunnel-settings.js';
 
@@ -96,54 +97,8 @@ function* buildPortal({ helpers, materials }, seg, emit, zp, out, zRef) {
   emitPortalHoodMould(quad, { radius: R, spring: SPRING, front, frontDepth: FRONT, sootAt });
   yield;
 
-  // ---- jamb quoins and impost blocks ----
-  for (const s of [-1, 1]) {
-    const span = (x0, x1) => (s > 0 ? [x0, x1] : [-x1, -x0]);
-    let v = -1.6;
-    for (let k = 0; v < SPRING - 0.4; k++) {
-      const h = Math.min(0.56, SPRING - 0.36 - v);
-      const [u0, u1] = span(R + 0.004, R + (k % 2 ? 0.86 : 1.28));
-      stone(u0, u1, v, v + h - 0.016, FRONT - 0.03, FRONT + 0.24 + rand(k, 21) * 0.04);
-      v += h;
-    }
-    const [i0, i1] = span(R + 0.03, R + 1.46);
-    stone(i0, i1, SPRING - 0.36, SPRING + 0.04, FRONT - 0.03, FRONT + 0.34, { part: 2, ledge: SPRING, ao: 0.72 }, 0.07);
-  }
-
-  // ---- flanking pilasters with rusticated courses, caps and pyramids ----
-  for (const s of [-1, 1]) {
-    const span = (x0, x1) => (s > 0 ? [x0, x1] : [-x1, -x0]);
-    const P0 = 6.62, P1 = 8.42;
-    let v = -1.6;
-    for (let k = 0; v < 10.2; k++) {
-      const h = Math.min(0.62, 10.22 - v);
-      if (h < 0.15) break;
-      const grow = k % 2 ? 0 : 0.09;
-      const [u0, u1] = span(P0 - grow, P1 + grow);
-      stone(u0, u1, v, v + h - 0.03, FRONT - 0.03, FRONT + 0.62 + grow, { ledge: 10.2 }, 0.05);
-      const [c0, c1] = span(P0 + 0.05, P1 - 0.05);
-      quad([[c0, v + h - 0.03, FRONT + 0.52], [c1, v + h - 0.03, FRONT + 0.52], [c1, v + h, FRONT + 0.52], [c0, v + h, FRONT + 0.52]], front, { ao: 0.62, part: 1 });
-      v += h;
-    }
-    const [k0, k1] = span(P0 - 0.2, P1 + 0.2);
-    stone(k0, k1, 10.2, 10.5, BACK, FRONT + 0.86, { part: 2, ledge: 10.5 });
-    const [d0, d1] = span(P0 - 0.05, P1 + 0.05);
-    stone(d0, d1, 11.0, 13.62, BACK - 0.1, FRONT + 0.58, { part: 0, ledge: 13.6, warm: warmth }, 0.04);
-    const [e0, e1] = span(P0 + 0.3, P1 - 0.3);
-    stone(e0, e1, 11.35, 13.2, FRONT + 0.5, FRONT + 0.66, { ledge: 13.6 });
-    const [c0, c1] = span(P0 - 0.24, P1 + 0.24);
-    stone(c0, c1, 13.62, 13.9, BACK - 0.28, FRONT + 0.84, { part: 2, ledge: 13.9 });
-    // pyramid cap stone
-    const cu = (c0 + c1) / 2, hu = (c1 - c0) / 2 - 0.2, wm = (BACK - 0.28 + FRONT + 0.84) / 2, hw = (FRONT + 0.84 - BACK + 0.28) / 2 - 0.2;
-    const apex = [cu, 14.55, wm];
-    const corners = [[cu - hu, 13.9, wm - hw], [cu + hu, 13.9, wm - hw], [cu + hu, 13.9, wm + hw], [cu - hu, 13.9, wm + hw]];
-    for (let k = 0; k < 4; k++) {
-      const p0 = corners[k], p1 = corners[(k + 1) % 4];
-      const nu = [(p0[0] + p1[0]) / 2 - cu, 0.8, ((p0[2] + p1[2]) / 2 - wm) * out];
-      const l = Math.hypot(...nu);
-      quad([p0, p1, apex, apex], [nu[0] / l, nu[1] / l, nu[2] / l], { part: 2, soot: 0.15 }, [[0, 0], [1.4, 0], [0.7, 0.9], [0.7, 0.9]]);
-    }
-  }
+  // ---- jamb quoins and flanking pilasters ----
+  emitPortalJambsAndPilasters(stone, quad, { radius: R, spring: SPRING, front: FRONT, back: BACK, warmth, out, rand });
   yield;
 
   // ---- dentils and cornice ----
