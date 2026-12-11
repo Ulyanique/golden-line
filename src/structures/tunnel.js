@@ -12,6 +12,7 @@ import { buildScrub } from './tunnel-scrub.js';
 import { buildIvy } from './tunnel-ivy.js';
 import { roughStone, rock } from './tunnel-rock.js';
 import { createPortalArchProfile } from './tunnel-portal-profile.js';
+import { createPortalReveal } from './tunnel-reveal.js';
 import { R, SPRING, FRONT, BACK, EDGE, LAMP_FREE, PORTAL_WALL, TERRAIN_COLS } from './tunnel-settings.js';
 export { LAMP_FREE } from './tunnel-settings.js';
 
@@ -101,19 +102,8 @@ function* buildPortal({ helpers, materials }, seg, emit, zp, out, zRef) {
   wallStrip(7.4, -1.6, EDGE, -1.6);
 
   // reveal through the thickness of the wall, soot-black inside
-  let arc = 0;
-  for (let i = 0; i < opening.length - 1; i++) {
-    const [u0, v0] = opening[i], [u1, v1] = opening[i + 1];
-    const len = Math.hypot(u1 - u0, v1 - v0);
-    if (len < 1e-4) continue;
-    let nu = v1 - v0, nv = -(u1 - u0);
-    if (nu * -((u0 + u1) / 2) + nv * (2.2 - (v0 + v1) / 2) < 0) { nu = -nu; nv = -nv; }
-    const l = Math.hypot(nu, nv);
-    for (const [wa, wb, ao, soot] of [[BACK, -0.3, 0.45, 0.75], [-0.3, FRONT, 0.8, 0.32]]) {
-      quad([[u0, v0, wa], [u1, v1, wa], [u1, v1, wb], [u0, v0, wb]], [nu / l, nv / l, 0], { ao, soot, part: 5 },
-        [[wa, arc], [wa, arc + len], [wb, arc + len], [wb, arc]]);
-    }
-    arc += len;
+  for (const panel of createPortalReveal(opening, BACK, FRONT)) {
+    quad(panel.corners, panel.normal, panel.values, panel.uvs);
   }
   yield;
 
