@@ -17,6 +17,7 @@ import { createPortalStoneEmitter } from './tunnel-portal-stone.js';
 import { emitPortalVoussoirs } from './tunnel-voussoirs.js';
 import { emitPortalHoodMould } from './tunnel-hood.js';
 import { emitPortalJambsAndPilasters } from './tunnel-pilasters.js';
+import { emitPortalCornice } from './tunnel-cornice.js';
 import { R, SPRING, FRONT, BACK, EDGE, LAMP_FREE, PORTAL_WALL, TERRAIN_COLS } from './tunnel-settings.js';
 export { LAMP_FREE } from './tunnel-settings.js';
 
@@ -101,32 +102,8 @@ function* buildPortal({ helpers, materials }, seg, emit, zp, out, zRef) {
   emitPortalJambsAndPilasters(stone, quad, { radius: R, spring: SPRING, front: FRONT, back: BACK, warmth, out, rand });
   yield;
 
-  // ---- dentils and cornice ----
-  for (let u = -6.2; u <= 6.2; u += 0.42) stone(u - 0.11, u + 0.11, 10.22, 10.46, FRONT - 0.02, FRONT + 0.3, { part: 1, soot: sootAt(u, 10.3) }, 0.02);
-  const cornice = [[10.46, 10.62, 0.3], [10.62, 10.84, 0.56], [10.84, 11.0, 0.74]];
-  for (const [v0, v1, proud] of cornice) {
-    for (let k = 0; k < 11; k++) {
-      const u0 = -EDGE - 0.1 + (k * (EDGE * 2 + 0.2)) / 11, u1 = u0 + (EDGE * 2 + 0.2) / 11 - 0.018;
-      stone(u0, u1, v0, v1, BACK + 0.3, FRONT + proud, { part: 2, ledge: v1, soot: sootAt((u0 + u1) / 2, v0) * 0.8 }, 0.025);
-    }
-  }
-  // parapet wall (front, back and top), coping, and the stepped centrepiece with its date stone
-  for (let k = 0; k < 8; k++) {
-    const u0 = -EDGE + (k * EDGE * 2) / 8, u1 = u0 + (EDGE * 2) / 8;
-    quad([[u0, 11.0, FRONT - 0.04], [u1, 11.0, FRONT - 0.04], [u1, 12.9, FRONT - 0.04], [u0, 12.9, FRONT - 0.04]], front, { ledge: 12.9 });
-    quad([[u0, 9.8, BACK], [u1, 9.8, BACK], [u1, 12.9, BACK], [u0, 12.9, BACK]], [0, 0, -out], { ledge: 12.9, soot: 0 });
-    stone(u0 + 0.01, u1 - 0.01, 12.9, 13.2, BACK - 0.24, FRONT + 0.2, { part: 2, ledge: 13.2, soot: 0.1 }, 0.04);
-  }
-  stone(-2.5, 2.5, 13.2, 13.56, BACK - 0.1, FRONT + 0.14, { part: 2, ledge: 13.56 });
-  stone(-1.3, 1.3, 13.56, 13.92, BACK + 0.1, FRONT + 0.08, { part: 2, ledge: 13.92 });
-  stone(-1.9, 1.9, 11.28, 12.62, FRONT - 0.05, FRONT + 0.16, { part: 1, ledge: 12.9 }, 0.09);
-  stone(-1.58, 1.58, 11.46, 12.44, FRONT + 0.1, FRONT + 0.2, { part: 1, ao: 0.82 }, 0.03);
-  // side walls and ends
-  for (const s of [-1, 1]) {
-    const u = s * EDGE;
-    quad([[u, -1.6, BACK], [u, -1.6, FRONT], [u, 12.9, FRONT], [u, 12.9, BACK]], [s, 0, 0], { ledge: 12.9, soot: 0 });
-  }
-  quad([[-EDGE, 10.4, BACK], [EDGE, 10.4, BACK], [EDGE, 10.4, FRONT], [-EDGE, 10.4, FRONT]], [0, 1, 0], { part: 2 });
+  // ---- dentils, cornice and parapet ----
+  emitPortalCornice(stone, quad, { edge: EDGE, front: FRONT, back: BACK, out, sootAt });
   yield;
 
   // ---- wing walls: stone-faced batters lying exactly on the sides of the cutting ----
