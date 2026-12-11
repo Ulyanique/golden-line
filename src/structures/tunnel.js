@@ -1,6 +1,5 @@
 // Tunnels: cut-stone portals set exactly into the cut in the terrain mesh, battered wing walls that face
 // the sides of the approach cutting, ivy, and a brick-lined bore that follows the curve between them.
-import * as THREE from 'three/webgpu';
 import { Writer } from './writer.js';
 import { hashFloat } from '../core/rng.js';
 import { COLUMNS } from '../world/chunk.js';
@@ -14,6 +13,7 @@ import { roughStone, rock } from './tunnel-rock.js';
 import { createPortalArchProfile } from './tunnel-portal-profile.js';
 import { createPortalReveal } from './tunnel-reveal.js';
 import { createWingRows } from './tunnel-wing-profile.js';
+import { createPortalStoneEmitter } from './tunnel-portal-stone.js';
 import { R, SPRING, FRONT, BACK, EDGE, LAMP_FREE, PORTAL_WALL, TERRAIN_COLS } from './tunnel-settings.js';
 export { LAMP_FREE } from './tunnel-settings.js';
 
@@ -64,27 +64,7 @@ function* buildPortal({ helpers, materials }, seg, emit, zp, out, zRef) {
     });
     w.quad(pts[0], pts[1], pts[2], pts[3], normal, uv, vals);
   };
-  /** A dressed block spanning u0..u1, v0..v1, standing out to w1 from w0. Each gets its own patch of stone. */
-  const stone = (u0, u1, v0, v1, w0, w1, o = {}, bevel = 0.035) => {
-    const k = Math.floor(rand(Math.round(u0 * 91 + v0 * 7), Math.round(w1 * 13)) * 997);
-    const shift = [(k % 31) * 1.37, (k % 17) * 0.91];
-    const opts = { part: 1, ao: 0.9 + ((k % 11) / 11) * 0.18, ...o };
-    const uvOf = (list) => list.map(([x, y]) => [x + shift[0], y + shift[1]]);
-    const fu0 = u0 + bevel, fu1 = u1 - bevel, fv0 = v0 + bevel, fv1 = v1 - bevel, wf = w1, wb = w1 - bevel;
-    quad([[fu0, fv0, wf], [fu1, fv0, wf], [fu1, fv1, wf], [fu0, fv1, wf]], front, opts, uvOf([[fu0, fv0], [fu1, fv0], [fu1, fv1], [fu0, fv1]]));
-    // chamfered margins catch the low sun and cast the thin shadow lines of real ashlar
-    const ch = (c, n) => quad(c, n, opts, uvOf(c.map(([x, y]) => [x, y])));
-    ch([[u0, v0, wb], [u1, v0, wb], [fu1, fv0, wf], [fu0, fv0, wf]], [0, -0.7, out * 0.7]);
-    ch([[fu0, fv1, wf], [fu1, fv1, wf], [u1, v1, wb], [u0, v1, wb]], [0, 0.7, out * 0.7]);
-    ch([[u0, v0, wb], [fu0, fv0, wf], [fu0, fv1, wf], [u0, v1, wb]], [-0.7, 0, out * 0.7]);
-    ch([[fu1, fv0, wf], [u1, v0, wb], [u1, v1, wb], [fu1, fv1, wf]], [0.7, 0, out * 0.7]);
-    if (wb - w0 > 0.005) {
-      quad([[u0, v0, w0], [u1, v0, w0], [u1, v0, wb], [u0, v0, wb]], [0, -1, 0], opts);
-      quad([[u0, v1, w0], [u1, v1, w0], [u1, v1, wb], [u0, v1, wb]], [0, 1, 0], { ...opts, part: o.part ?? 2 });
-      quad([[u0, v0, w0], [u0, v0, wb], [u0, v1, wb], [u0, v1, w0]], [-1, 0, 0], opts);
-      quad([[u1, v0, w0], [u1, v0, wb], [u1, v1, wb], [u1, v1, w0]], [1, 0, 0], opts);
-    }
-  };
+  const stone = createPortalStoneEmitter(quad, rand, front, out);
 
   // ---- the wall with its arched mouth ----
   const { columns, opening } = createPortalArchProfile(R, SPRING, EDGE);
