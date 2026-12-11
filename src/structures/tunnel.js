@@ -13,6 +13,7 @@ import { buildIvy } from './tunnel-ivy.js';
 import { roughStone, rock } from './tunnel-rock.js';
 import { createPortalArchProfile } from './tunnel-portal-profile.js';
 import { createPortalReveal } from './tunnel-reveal.js';
+import { createWingRows } from './tunnel-wing-profile.js';
 import { R, SPRING, FRONT, BACK, EDGE, LAMP_FREE, PORTAL_WALL, TERRAIN_COLS } from './tunnel-settings.js';
 export { LAMP_FREE } from './tunnel-settings.js';
 
@@ -238,37 +239,7 @@ function* buildPortal({ helpers, materials }, seg, emit, zp, out, zRef) {
   const liftAt = (ww) => LIFT * Math.min(1, (19.5 - ww) / 4);
   const wings = {};
   for (const s of [-1, 1]) {
-    const rowsOut = wings[s] = stations.map((z) => {
-      const ww = (z - zp) * out;
-      const sample = ww < 0.1 ? zp + out * 0.3 : z;   // the terrain's own portal row samples just clear of the face
-      const x = track.X(z), y = track.Y(z);
-      const limit = 11.3 - 10.2 * Math.min(1, Math.max(0, ww / 18.5)) ** 0.9;
-      const pts = [];
-      let prevU = 3.38, prevV = terrain.height(x + s * 3.1, sample) - y;
-      // the last station lies between two mesh columns: take the mesh's straight line there, not the curve
-      const meshAt = (c) => terrain.height(x + s * c, sample) - y;
-      const colV = TERRAIN_COLS.map((c, i) => (i < TERRAIN_COLS.length - 1 ? meshAt(c) : meshAt(9.0) + (meshAt(10.4) - meshAt(9.0)) * ((c - 9.0) / 1.4)));
-      // follow the terrain mesh column by column until it rises past the coping line
-      const meshV = (u) => {
-        let i = 0;
-        while (i < TERRAIN_COLS.length - 2 && TERRAIN_COLS[i + 1] < u) i++;
-        const t = (u - TERRAIN_COLS[i]) / (TERRAIN_COLS[i + 1] - TERRAIN_COLS[i]);
-        return colV[i] + (colV[i + 1] - colV[i]) * t;
-      };
-      prevV = meshV(3.38);
-      pts.push([3.38, prevV]);
-      let stopped = false;
-      for (const c of TERRAIN_COLS.slice(1)) {
-        if (stopped) { pts.push(pts[pts.length - 1]); continue; }
-        const v = meshV(c);
-        if (v > limit) {
-          const t = Math.min(1, Math.max(0, (limit - prevV) / Math.max(0.01, v - prevV)));
-          pts.push([prevU + (c - prevU) * t, prevV + (v - prevV) * t]);
-          stopped = true;
-        } else { pts.push([c, v]); prevU = c; prevV = v; }
-      }
-      return { ww, pts };
-    });
+    const rowsOut = wings[s] = createWingRows(track, terrain, zp, out, s, stations, TERRAIN_COLS);
     yield;
     for (let j = 0; j < rowsOut.length - 1; j++) {
       const A = rowsOut[j], Bn = rowsOut[j + 1];
