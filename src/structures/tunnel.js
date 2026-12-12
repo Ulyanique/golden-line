@@ -1,7 +1,5 @@
 // Tunnels: cut-stone portals set exactly into the cut in the terrain mesh, battered wing walls that face
 // the sides of the approach cutting, ivy, and a brick-lined bore that follows the curve between them.
-import { Writer } from './writer.js';
-import { hashFloat } from '../core/rng.js';
 import { createBatter } from './tunnel-geometry.js';
 import { buildLining } from './tunnel-lining.js';
 import { buildBanks } from './tunnel-banks.js';
@@ -11,7 +9,7 @@ import { buildIvy } from './tunnel-ivy.js';
 import { createPortalArchProfile } from './tunnel-portal-profile.js';
 import { emitPortalFacadeWall } from './tunnel-portal-facade.js';
 import { createPortalReveal } from './tunnel-reveal.js';
-import { createPortalStoneEmitter } from './tunnel-portal-stone.js';
+import { createPortalWriterContext } from './tunnel-portal-writer.js';
 import { emitPortalVoussoirs } from './tunnel-voussoirs.js';
 import { emitPortalHoodMould } from './tunnel-hood.js';
 import { emitPortalJambsAndPilasters } from './tunnel-pilasters.js';
@@ -39,39 +37,8 @@ export function* buildTunnel({ helpers, materials }, seg, emit) {
 
 function* buildPortal({ helpers, materials }, seg, emit, zp, out, zRef) {
   const { track, terrain } = helpers;
-  const w = new Writer({ aStone: 4, aWall: 3 });
-  const rand = (i, k = 0) => hashFloat(i, k + (out > 0 ? 500 : 0), seg.seed & 0xffff);
-  const warmth = 0.78;
-  const f0 = helpers.lineAt(zp + out * 2, {});
-  const horizonLow = helpers.horizonTan(f0.x, f0.y + 5, zp + out * 3);
-  const horizonHigh = helpers.horizonTan(f0.x, f0.y + 12.5, zp + out * 2);
-
-  /** (lateral u, height v, distance w out of the face) -> local mesh coordinates, bent with the line. */
-  const P = (u, v, ww) => {
-    const z = zp + out * ww;
-    return [track.X(z) + u, track.Y(z) + v, z - zRef];
-  };
-  const front = [0, 0, out];
-  const sootAt = (u, v) => {
-    const du = u / 3.4, dv = (v - 9.1) / 2.6;
-    return Math.min(1, Math.exp(-(du * du + dv * dv)) * 1.25);
-  };
-  const data = (u, v, o) => ({
-    aStone: [Math.max(0, (o.ledge ?? 10.4) - v), Math.max(0, v + 0.9), o.ao ?? 1, o.soot ?? sootAt(u, v)],
-    aWall: [o.warm ?? warmth, o.sky ?? horizonLow + (horizonHigh - horizonLow) * Math.min(1, Math.max(0, (v - 5) / 7.5)), o.part ?? 0],
-  });
-  /** quad from (u, v, w) corners */
-  const quad = (c, normal, o = {}, uvs = null) => {
-    const pts = c.map(([u, v, ww]) => P(u, v, ww));
-    const vals = c.map(([u, v]) => data(u, v, o));
-    const uv = uvs ?? c.map(([u, v, ww]) => {
-      const n = Array.isArray(normal[0]) ? normal[0] : normal;
-      if (Math.abs(n[1]) > 0.72) return [u, ww];
-      return [Math.abs(n[2]) > 0.7 ? u : ww, v];
-    });
-    w.quad(pts[0], pts[1], pts[2], pts[3], normal, uv, vals);
-  };
-  const stone = createPortalStoneEmitter(quad, rand, front, out);
+  const { writer: w, rand, warmth, horizonHigh, P, front, sootAt, data, quad, stone } =
+    createPortalWriterContext({ helpers, seg, track, zp, out, zRef });
 
   // ---- the wall with its arched mouth ----
   const { columns, opening } = createPortalArchProfile(R, SPRING, EDGE);
