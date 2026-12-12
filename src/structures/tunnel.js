@@ -9,17 +9,17 @@ import { buildBanks, skyline } from './tunnel-banks.js';
 import { buildTurf } from './tunnel-turf.js';
 import { buildScrub } from './tunnel-scrub.js';
 import { buildIvy } from './tunnel-ivy.js';
-import { roughStone, rock } from './tunnel-rock.js';
+import { rock } from './tunnel-rock.js';
 import { createPortalArchProfile } from './tunnel-portal-profile.js';
 import { createPortalReveal } from './tunnel-reveal.js';
-import { createWingRows } from './tunnel-wing-profile.js';
 import { createPortalStoneEmitter } from './tunnel-portal-stone.js';
 import { emitPortalVoussoirs } from './tunnel-voussoirs.js';
 import { emitPortalHoodMould } from './tunnel-hood.js';
 import { emitPortalJambsAndPilasters } from './tunnel-pilasters.js';
 import { emitPortalCornice } from './tunnel-cornice.js';
 import { buildPortalWingWalls } from './tunnel-wing-walls.js';
-import { R, SPRING, FRONT, BACK, EDGE, LAMP_FREE, PORTAL_WALL, TERRAIN_COLS } from './tunnel-settings.js';
+import { buildPortalRelief } from './tunnel-relief.js';
+import { R, SPRING, FRONT, BACK, EDGE, LAMP_FREE, PORTAL_WALL } from './tunnel-settings.js';
 export { LAMP_FREE } from './tunnel-settings.js';
 
 export function* buildTunnel({ helpers, materials }, seg, emit) {
@@ -111,47 +111,7 @@ function* buildPortal({ helpers, materials }, seg, emit, zp, out, zRef) {
   const { wings, liftAt } = yield* buildPortalWingWalls({ track, terrain, zp, out, quad, rand });
 
   // ---- relief: rock-faced courses and buttresses standing proud of the batters ----
-  for (const s of [-1, 1]) {
-    const face = createBatter(wings[s], s, liftAt);
-    for (let j = 0; j < wings[s].length - 1; j++) {
-      const from = wings[s][j].ww, to = wings[s][j + 1].ww;
-      const slope = face.length((from + to) / 2);
-      if (slope < 0.5) continue;
-      const courses = Math.max(1, Math.round(slope / 0.36));
-      for (let k = 0; k < courses; k++) {
-        let a0 = from;
-        for (let n = 0; a0 < to - 0.02; n++) {
-          const key = j * 977 + k * 31 + n + (s > 0 ? 5000 : 0);
-          let a1 = Math.min(to, a0 + 0.3 + rand(key, 41) * rand(key, 45) * 1.05);
-          if (to - a1 < 0.22) a1 = to;
-          // most stones sit nearly flush; here and there a through-stone stands well out and throws a shadow
-          const depth = 0.02 + rand(key, 42) ** 3 * 0.095;
-          const rise = (rand(key, 46) - 0.5) * 0.28;       // beds wander: rubble is never ruled
-          roughStone(w, P, data, face, a0 + 0.012, a1 - 0.012, (k + 0.04 + rise) / courses, (k + 0.96 + rise * 0.6) / courses, depth,
-            (n2) => rand(key, 50 + n2), { part: 7, ao: 0.66 + rand(key, 43) * 0.5, warm: 0.28 + rand(key, 44) * 0.5, ledge: 90, soot: 0 });
-          a0 = a1;
-        }
-      }
-      yield;
-    }
-    // two raking buttresses of big dressed blocks hold each batter
-    for (const [at, half] of [[6.4, 0.46], [13.2, 0.38]]) {
-      const slope = face.length(at);
-      if (slope < 0.9) continue;
-      const courses = Math.max(2, Math.round(slope / 0.46));
-      for (let k = 0; k < courses; k++) {
-        const key = Math.round(at * 10) * 100 + k + (s > 0 ? 7000 : 0);
-        // uneven lengths, bedded off centre, in the same weathered stone as the wall: matched pale blocks
-        // in a ruled diagonal read as a stair, or as a seam in the texture
-        const wide = half * (k % 2 ? 0.62 : 0.9) * (0.75 + rand(key, 62) * 0.6);
-        const off = (rand(key, 63) - 0.5) * 0.3;
-        const depth = 0.16 - 0.08 * (k / courses);
-        roughStone(w, P, data, face, at + off - wide, at + off + wide, (k + 0.04) / courses, (k + 0.96) / courses, depth,
-          (n2) => 0.5 + (rand(key, 60 + n2) - 0.5) * 0.8, { part: 7, ao: 0.72 + rand(key, 61) * 0.5, warm: 0.45, ledge: 90, soot: 0 });
-      }
-    }
-    yield;
-  }
+  yield* buildPortalRelief({ wings, liftAt, writer: w, P, data, rand });
 
   // ---- rock breaking out of the cutting beyond the ends of the wing walls ----
   const openSky = skyline(helpers, zp, out);
