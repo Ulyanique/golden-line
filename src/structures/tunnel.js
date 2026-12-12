@@ -8,7 +8,6 @@ import { buildBanks } from './tunnel-banks.js';
 import { buildTurf } from './tunnel-turf.js';
 import { buildScrub } from './tunnel-scrub.js';
 import { buildIvy } from './tunnel-ivy.js';
-import { rock } from './tunnel-rock.js';
 import { createPortalArchProfile } from './tunnel-portal-profile.js';
 import { createPortalReveal } from './tunnel-reveal.js';
 import { createPortalStoneEmitter } from './tunnel-portal-stone.js';
@@ -20,6 +19,7 @@ import { buildPortalWingWalls } from './tunnel-wing-walls.js';
 import { buildPortalRelief } from './tunnel-relief.js';
 import { buildBreakoutRocks } from './tunnel-breakout-rocks.js';
 import { buildPortalMouthStonework } from './tunnel-mouth-stonework.js';
+import { buildPortalTalus } from './tunnel-talus.js';
 import { R, SPRING, FRONT, BACK, EDGE, LAMP_FREE, PORTAL_WALL } from './tunnel-settings.js';
 export { LAMP_FREE } from './tunnel-settings.js';
 
@@ -120,40 +120,7 @@ function* buildPortal({ helpers, materials }, seg, emit, zp, out, zRef) {
   // ---- where the slopes of the cutting run into the mouth they are walled in coursed stone ----
   yield* buildPortalMouthStonework({ track, terrain, zp, out, zRef, writer: w, rand, data });
   yield;
-  for (const s of [-1, 1]) {
-    for (let i = 0; i < 17; i++) {
-      const key = i + (s > 0 ? 800 : 700);
-      const ww = 0.62 + rand(key, 95) ** 1.6 * 1.9;
-      const u = 2.95 + rand(key, 96) * 1.75;
-      const radius = 0.06 + rand(key, 97) ** 2 * 0.17;
-      const toe = bedded(s * u, zp + out * ww);
-      if (ww >= 0.95 && toe > -0.25) continue;            // that is up the batter: fallen stone lies at its foot
-      const rest = ww < 0.95 ? -0.6 : Math.max(toe, -0.78);
-      rock(w, P, data, s * u, rest + radius * 0.14, ww, radius, (n) => rand(key * 83 + n, 98), openSky(ww));
-      if (i % 7 === 6) yield;
-    }
-    // fallen stone banked against the footing of the wing wall, all the way along it
-    for (let i = 0; i < (out > 0 ? 66 : 30); i++) {
-      const key = i + (s > 0 ? 1800 : 1600);
-      const ww = 1.1 + ((i + rand(key, 121)) / (out > 0 ? 66 : 30)) * 17.5;
-      const u = 3.14 + rand(key, 122) * 0.3;
-      const radius = 0.06 + rand(key, 123) ** 2 * 0.14;
-      rock(w, P, data, s * u, bedded(s * u, zp + out * ww) + radius * 0.12, ww, radius, (n) => rand(key * 91 + n, 124), openSky(ww));
-      if (i % 7 === 6) yield;
-    }
-    // and along the foot of the open cutting beyond them, where the slope sheds its stones into the drain
-    for (let i = 0; i < (out > 0 ? 64 : 22); i++) {
-      const key = i + (s > 0 ? 1400 : 1200);
-      const ww = 17.5 + rand(key, 111) * 29;
-      const u = 3.4 + rand(key, 112) ** 1.7 * 1.5;
-      const radius = 0.05 + rand(key, 113) ** 3 * 0.2;
-      const foot = bedded(s * u, zp + out * ww);
-      if (foot < -0.85) continue;
-      rock(w, P, data, s * u, foot + radius * 0.1, ww, radius, (n) => rand(key * 89 + n, 114), openSky(ww));
-      if (i % 7 === 6) yield;
-    }
-  }
-  yield;
+  yield* buildPortalTalus({ writer: w, P, data, rand, bedded, openSky, zp, out });
   emit(w.geometry(), materials.masonry, zRef, { cast: true, name: out < 0 ? 'portal-in' : 'portal-out' });
   yield;
   const faces = { [-1]: createBatter(wings[-1], -1, liftAt), [1]: createBatter(wings[1], 1, liftAt) };
