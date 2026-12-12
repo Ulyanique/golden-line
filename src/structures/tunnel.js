@@ -9,6 +9,7 @@ import { buildTurf } from './tunnel-turf.js';
 import { buildScrub } from './tunnel-scrub.js';
 import { buildIvy } from './tunnel-ivy.js';
 import { createPortalArchProfile } from './tunnel-portal-profile.js';
+import { emitPortalFacadeWall } from './tunnel-portal-facade.js';
 import { createPortalReveal } from './tunnel-reveal.js';
 import { createPortalStoneEmitter } from './tunnel-portal-stone.js';
 import { emitPortalVoussoirs } from './tunnel-voussoirs.js';
@@ -74,19 +75,7 @@ function* buildPortal({ helpers, materials }, seg, emit, zp, out, zRef) {
 
   // ---- the wall with its arched mouth ----
   const { columns, opening } = createPortalArchProfile(R, SPRING, EDGE);
-  const rows = [0, 0.34, 0.68, 1];
-  const WALL_TOP = 10.5;
-  const wallStrip = (u0, v0, u1, v1) => {
-    for (let r = 0; r < rows.length - 1; r++) {
-      const y = (base, k) => base + (WALL_TOP - base) * rows[k];
-      quad([[u0, y(v0, r), FRONT], [u1, y(v1, r), FRONT], [u1, y(v1, r + 1), FRONT], [u0, y(v0, r + 1), FRONT]], front, { ledge: 10.4, part: PORTAL_WALL });
-    }
-  };
-  wallStrip(-EDGE, -1.6, -7.4, -1.6);
-  wallStrip(-7.4, -1.6, -R, -1.6);
-  for (let i = 1; i < columns.length - 1; i++) wallStrip(columns[i][0], columns[i][1], columns[i + 1][0], columns[i + 1][1]);
-  wallStrip(R, -1.6, 7.4, -1.6);
-  wallStrip(7.4, -1.6, EDGE, -1.6);
+  emitPortalFacadeWall(quad, { columns, radius: R, edge: EDGE, frontDepth: FRONT, frontNormal: front, wallTop: 10.5, wallPart: PORTAL_WALL });
 
   // reveal through the thickness of the wall, soot-black inside
   for (const panel of createPortalReveal(opening, BACK, FRONT)) {
