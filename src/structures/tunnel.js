@@ -2,10 +2,9 @@
 // the sides of the approach cutting, ivy, and a brick-lined bore that follows the curve between them.
 import { Writer } from './writer.js';
 import { hashFloat } from '../core/rng.js';
-import { COLUMNS } from '../world/chunk.js';
-import { createBatter, createDrawnGround } from './tunnel-geometry.js';
+import { createBatter } from './tunnel-geometry.js';
 import { buildLining } from './tunnel-lining.js';
-import { buildBanks, skyline } from './tunnel-banks.js';
+import { buildBanks } from './tunnel-banks.js';
 import { buildTurf } from './tunnel-turf.js';
 import { buildScrub } from './tunnel-scrub.js';
 import { buildIvy } from './tunnel-ivy.js';
@@ -19,6 +18,7 @@ import { emitPortalJambsAndPilasters } from './tunnel-pilasters.js';
 import { emitPortalCornice } from './tunnel-cornice.js';
 import { buildPortalWingWalls } from './tunnel-wing-walls.js';
 import { buildPortalRelief } from './tunnel-relief.js';
+import { buildBreakoutRocks } from './tunnel-breakout-rocks.js';
 import { R, SPRING, FRONT, BACK, EDGE, LAMP_FREE, PORTAL_WALL } from './tunnel-settings.js';
 export { LAMP_FREE } from './tunnel-settings.js';
 
@@ -114,26 +114,7 @@ function* buildPortal({ helpers, materials }, seg, emit, zp, out, zRef) {
   yield* buildPortalRelief({ wings, liftAt, writer: w, P, data, rand });
 
   // ---- rock breaking out of the cutting beyond the ends of the wing walls ----
-  const openSky = skyline(helpers, zp, out);
-  const bedded = createDrawnGround(helpers, COLUMNS);
-  yield;
-  for (const s of [-1, 1]) {
-    // none on the side of the way out that the exit shot stands on: close to, they read as lumps
-    for (let i = 0; i < (out > 0 ? (s > 0 ? 0 : 22) : 9); i++) {
-      const key = i + (s > 0 ? 300 : 0);
-      const ww = 18.4 + rand(key, 71) ** 1.2 * 22;
-      const z = zp + out * ww;
-      const u = 3.75 + rand(key, 72) * 4.2;
-      // (smaller and fewer at the way out, which the exit shot looks at: big ones read as set-down lumps)
-      if (out > 0 && i % 2) continue;
-      const radius = (0.28 + rand(key, 73) ** 2 * 0.85) * (out > 0 ? 0.7 : 1);
-      const ground = bedded(s * u, z);
-      if (ground < 0.25) continue;                        // only where there is still a slope to break out of
-      rock(w, P, data, s * u, ground - radius * 0.56, ww, radius, (n) => rand(key * 97 + n, 74), openSky(ww));
-      if (i % 7 === 6) yield;
-    }
-    yield;
-  }
+  const { openSky, bedded } = yield* buildBreakoutRocks({ helpers, seg, zp, out, writer: w, P, data, rand });
 
   // ---- where the slopes of the cutting run into the mouth they are walled in coursed stone ----
   for (const s of [-1, 1]) {
