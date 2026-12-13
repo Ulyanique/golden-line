@@ -12,6 +12,7 @@ import { FIREHOLE, backheadZ } from './cab.js';
 import { createHaloMaterial } from './halo-material.js';
 import { createSaloonReflection } from './saloon-reflection.js';
 import { createOutsideReflection } from './outside-reflection.js';
+import { createSaloonLampPool } from './saloon-lamp-pool.js';
 
 export function createMaterials(ctx, tex) {
   const { atmosphere, textures, g } = ctx;
@@ -754,27 +755,7 @@ export function createMaterials(ctx, tex) {
       .add(lamp.mul(bake.x.mul(0.5).add(0.5)));
   };
 
-  /** The warm pool under a table lamp: short range, thrown mostly downward by the shade. */
-  const lampPool = (P, n) => {
-    const bayZ = clamp(floor(P.z.div(2.1).add(0.5)), -3, 3).mul(2.1);
-    const one = (x) => {
-      const w = vec3(x, 2.305, bayZ).sub(P);
-      const d2 = dot(w, w);
-      const l = w.div(d2.add(1e-4).sqrt());
-      const turned = clamp(dot(n, l).mul(0.65).add(0.35), 0, 1);
-      // the open foot of the shade cuts the light off about sixty degrees from straight down: on the cloth
-      // that is a round pool with a soft edge
-      const cone = smoothstep(0.38, 0.62, l.y).mul(0.93).add(0.07);
-      // the thrown pool under the shade, and the softer glow that comes through the silk to the chairs
-      return turned.mul(cone).mul(2.6).div(d2.mul(10).add(0.16)).add(turned.mul(turned).mul(0.085).div(d2.mul(3.4).add(0.35)));
-    };
-    // the candle lamps on the pillars, between the windows
-    const pillarZ = clamp(floor(P.z.sub(1.05).div(2.1).add(0.5)), -3, 2).mul(2.1).add(1.05);
-    const s = vec3(select(P.x.greaterThanEqual(0), float(1.2), float(-1.2)), 2.99, pillarZ).sub(P);
-    const sd2 = dot(s, s);
-    const sconce = clamp(dot(n, s.div(sd2.add(1e-4).sqrt())).mul(0.5).add(0.5), 0, 1).div(sd2.mul(16).add(0.35)).mul(0.5);
-    return one(1.16).add(one(-1.16)).add(sconce);
-  };
+  const lampPool = createSaloonLampPool();
 
   const threads = noise(vec2(positionGeometry.x.add(positionGeometry.z).mul(11), positionGeometry.y.add(positionGeometry.z.mul(0.45)).mul(11))).b;
   const pile = noise(vec2(positionGeometry.z.add(positionGeometry.x.mul(0.8)).mul(2.4), positionGeometry.y.mul(3.1))).g;
