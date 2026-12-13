@@ -14,6 +14,7 @@ import { mulberry32 } from '../core/rng.js';
 import { mirroredCeilingProfile, sampleCeilingProfile, ceilingY } from './saloon-geometry.js';
 import { createSaloonShadowProxy } from './saloon-shadow-proxy.js';
 import { createPillow } from './saloon-pillow.js';
+import { createSaloonAtlasPanel } from './saloon-panels.js';
 
 const LAYOUT = {
   color: [3, [1, 1, 1]],
@@ -59,20 +60,12 @@ export function buildSaloon(ctx, textures, materials) {
   const glow = (color, strength, pleat = 0) => ({ color, sr: [strength, pleat], uv: (x, y, z, nx, ny, nz, u, v) => [u, v] });
 
   const inlayQuad = (corners, name, k = 1, nu = 10, nv = 16) => {
-    const [bl, br, , tl] = corners;
-    const [u0, v0, u1, v1] = textures.inlay.rects[name];
-    const u = [br[0] - bl[0], br[1] - bl[1], br[2] - bl[2]], w = [tl[0] - bl[0], tl[1] - bl[1], tl[2] - bl[2]];
-    const n = new THREE.Vector3(...u).cross(new THREE.Vector3(...w)).normalize();
-    const part = surface((a, b) => [bl[0] + u[0] * a + w[0] * b, bl[1] + u[1] * a + w[1] * b, bl[2] + u[2] * a + w[2] * b], nu, nv, () => [n.x, n.y, n.z]);
-    bk.inlay.add(part, { color: [k, k, k], uv: (x, y, z, nx, ny, nz, a, b) => [u0 + (u1 - u0) * a, v0 + (v1 - v0) * b] });
+    const { part, style } = createSaloonAtlasPanel(corners, textures.inlay.rects[name], nu, nv);
+    bk.inlay.add(part, { ...style, color: [k, k, k] });
   };
   const artQuad = (corners, name, k = 1, rough = 0.6, nu = 6, nv = 6) => {
-    const [bl, br, , tl] = corners;
-    const [u0, v0, u1, v1] = textures.art.rects[name];
-    const u = [br[0] - bl[0], br[1] - bl[1], br[2] - bl[2]], w = [tl[0] - bl[0], tl[1] - bl[1], tl[2] - bl[2]];
-    const n = new THREE.Vector3(...u).cross(new THREE.Vector3(...w)).normalize();
-    const part = surface((a, b) => [bl[0] + u[0] * a + w[0] * b, bl[1] + u[1] * a + w[1] * b, bl[2] + u[2] * a + w[2] * b], nu, nv, () => [n.x, n.y, n.z]);
-    bk.art.add(part, { color: [k, k, k], sr: [rough, 0.04], uv: (x, y, z, nx, ny, nz, a, b) => [u0 + (u1 - u0) * a, v0 + (v1 - v0) * b] });
+    const { part, style } = createSaloonAtlasPanel(corners, textures.art.rects[name], nu, nv);
+    bk.art.add(part, { ...style, color: [k, k, k], sr: [rough, 0.04] });
   };
   /** An upright panel on a side wall, facing the aisle. */
   const onWall = (s, off, zc, yc, w, h) => {
