@@ -11,6 +11,7 @@ import {
 import { FIREHOLE, backheadZ } from './cab.js';
 import { createHaloMaterial } from './halo-material.js';
 import { createSaloonReflection } from './saloon-reflection.js';
+import { createOutsideReflection } from './outside-reflection.js';
 
 export function createMaterials(ctx, tex) {
   const { atmosphere, textures, g } = ctx;
@@ -324,15 +325,7 @@ export function createMaterials(ctx, tex) {
   }
 
   // ---------------------------------------------------------------- reflections of the countryside in glass
-  /** What a window pane or polished panel facing outward reflects: sky, a far tree line, then fields. */
-  const outsideReflection = (R) => {
-    const turn = R.x.div(abs(R.z).add(abs(R.x)).add(1e-4)).add(sign(R.z).mul(0.7));
-    const trees = noise(vec2(turn.mul(0.9), 0.37)).g.mul(0.14).add(noise(vec2(turn.mul(3.3), 0.71)).b.mul(0.06)).sub(0.075);
-    const field = U.groundBounce.mul(noise(vec2(turn.mul(0.55), R.y.mul(2.6))).r.mul(0.9).add(0.35));
-    const wood = field.mul(0.28).add(U.fogAway.mul(0.045));
-    const land = mix(wood, field, smoothstep(0.0, 0.2, R.y.negate()));
-    return mix(land, atmosphere.skyReflect(R), smoothstep(trees.sub(0.012), trees.add(0.012), R.y));
-  };
+  const outsideReflection = createOutsideReflection({ noise, uniforms: U, skyReflect: (ray) => atmosphere.skyReflect(ray) });
 
   const sunSky = () => U.horizonSun.mul(0.5).add(U.mid.mul(0.4)).add(U.glow.mul(U.glowStrength).mul(0.2));
   const awaySky = () => U.horizonAway.mul(0.45).add(U.mid.mul(0.42)).add(U.zenith.mul(0.13));
