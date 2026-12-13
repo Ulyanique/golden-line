@@ -13,6 +13,7 @@ import { createHaloMaterial } from './halo-material.js';
 import { createSaloonReflection } from './saloon-reflection.js';
 import { createOutsideReflection } from './outside-reflection.js';
 import { createSaloonLampPool } from './saloon-lamp-pool.js';
+import { createSaloonIndirect } from './saloon-indirect.js';
 
 export function createMaterials(ctx, tex) {
   const { atmosphere, textures, g } = ctx;
@@ -743,17 +744,7 @@ export function createMaterials(ctx, tex) {
   const sunPower = () => U.sunColor.mul(U.sunIntensity).mul(U.sunVisible).mul(ctx.horizonVisibility(horizon, atmosphere)).mul(skyOpen);
   const afterDark = () => smoothstep(0.35, 0.9, lamps);
 
-  /** Light that reaches a surface other than straight from the sun. */
-  const indirect = () => {
-    const sunSide = sunSky().mul(bake.y).mul(2.1);
-    const lee = awaySky().mul(bake.w).mul(2.1);
-    const lamp = WARM.mul(bake.z).mul(lampSpread).mul(0.5).mul(afterDark().mul(-0.79).add(1));
-    const bounce = sunPower().mul(vec3(1.0, 0.62, 0.46)).mul(0.021);
-    const fill = sunSky().add(awaySky()).mul(0.045).mul(skyOpen).add(vec3(0.012, 0.008, 0.006).mul(afterDark().mul(-0.55).add(1)));
-    // after dark the evening sky adds little to a lamp-lit room, or it would drown the pools under the lamps
-    return sunSide.add(lee).mul(skyOpen).mul(afterDark().mul(-0.52).add(1)).add(bounce).add(fill).mul(bake.x.mul(0.75).add(0.25))
-      .add(lamp.mul(bake.x.mul(0.5).add(0.5)));
-  };
+  const indirect = createSaloonIndirect({ bake, lampSpread, warm: WARM, sunSky, awaySky, afterDark, sunPower, skyOpen });
 
   const lampPool = createSaloonLampPool();
 
