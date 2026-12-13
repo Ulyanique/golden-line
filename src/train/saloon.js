@@ -11,7 +11,7 @@ import { createBaker, bakeGeometry } from './bake.js';
 import { windowOutline, OVAL } from './coach.js';
 import { COACH } from './consist.js';
 import { mulberry32 } from '../core/rng.js';
-import { CEILING_PROFILE as CEIL, ceilingY } from './saloon-geometry.js';
+import { mirroredCeilingProfile, sampleCeilingProfile, ceilingY } from './saloon-geometry.js';
 import { createSaloonShadowProxy } from './saloon-shadow-proxy.js';
 import { createPillow } from './saloon-pillow.js';
 
@@ -218,13 +218,8 @@ export function buildSaloon(ctx, textures, materials) {
 
   // ---------------------------------------------------------------- ceiling
   {
-    const profile = CEIL.concat(CEIL.slice(0, -1).reverse().map(([x, y]) => [-x, y]));
-    const at = (u) => {
-      const k = u * (profile.length - 1);
-      const i = Math.min(profile.length - 2, Math.floor(k));
-      const t = k - i;
-      return [profile[i][0] + (profile[i + 1][0] - profile[i][0]) * t, profile[i][1] + (profile[i + 1][1] - profile[i][1]) * t];
-    };
+    const profile = mirroredCeilingProfile();
+    const at = (u) => sampleCeilingProfile(u, profile);
     bk.matte.add(surface((u, v) => { const [x, y] = at(u); return [x, y, -ENDZ + 2 * ENDZ * v]; }, 36, 150, (x) => [-x * 0.4, -1, 0]), cream);
     // ribs across, gilt lines along
     const rib = (z, w, lift, recipe, bucket) => {
