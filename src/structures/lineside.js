@@ -7,6 +7,7 @@ import {
   float, vec2, attribute, texture, uv, positionWorld, cameraPosition, normalWorld, normalize, dot, pow, abs, fract,
 } from 'three/tsl';
 import { instancedPrefab, fillInstances } from './instances.js';
+import { createTelegraphWires } from './lineside-wires.js';
 import { hashFloat } from '../core/rng.js';
 import { terrainSampler } from '../vegetation/ground.js';
 import { CHUNK_LEN, OPENING_STRETCH } from '../world/config.js';
@@ -88,28 +89,8 @@ export function createLineside({ ctx, helpers, materials }, housePrefabs) {
     ...housePrefabs.map((g, v) => ring(`farm-${v}`, `farm${v}`, g, null, { capNear: 6, capFar: 24, near: 330, far: 2300 })),
   ];
 
-  // ---- wires: a strip template instanced once per span ----
-  const WIRE_CAP = 360;
-  const wireGeometry = new THREE.InstancedBufferGeometry();
-  {
-    const N = 12;
-    const pos = [], idx = [];
-    for (let i = 0; i <= N; i++) for (const s of [-1, 1]) pos.push(i / N, s, 0);
-    for (let i = 0; i < N; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 2, a + 1, a + 3); }
-    wireGeometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    wireGeometry.setIndex(idx);
-  }
-  const wireA = new THREE.InstancedBufferAttribute(new Float32Array(WIRE_CAP * 4), 4);
-  const wireB = new THREE.InstancedBufferAttribute(new Float32Array(WIRE_CAP * 4), 4);
-  wireGeometry.setAttribute('iA', wireA);
-  wireGeometry.setAttribute('iB', wireB);
-  wireGeometry.instanceCount = 0;
-  const wires = new THREE.Mesh(wireGeometry, materials.wire);
-  wires.name = 'telegraph-wires';
-  wires.frustumCulled = false;
-  wires.matrixAutoUpdate = false;
-  wires.visible = false;
-  scene.add(wires);
+  const { capacity: WIRE_CAP, geometry: wireGeometry, wireA, wireB, mesh: wires } =
+    createTelegraphWires(scene, materials.wire);
 
   // ---------------------------------------------------------------- planning
   const poleCache = new Map();
