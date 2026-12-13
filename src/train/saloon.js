@@ -15,6 +15,7 @@ import { mirroredCeilingProfile, sampleCeilingProfile, ceilingY } from './saloon
 import { createSaloonShadowProxy } from './saloon-shadow-proxy.js';
 import { createPillow } from './saloon-pillow.js';
 import { createSaloonAtlasPanel } from './saloon-panels.js';
+import { createSaloonBakeInputs } from './saloon-bake-layout.js';
 
 const LAYOUT = {
   color: [3, [1, 1, 1]],
@@ -829,35 +830,10 @@ export function buildSaloon(ctx, textures, materials) {
   }
 
   // ---------------------------------------------------------------- bake the light
-  const boxes = [];
-  for (const s of [1, -1]) {
-    const span = (a, b) => (s > 0 ? [a, b] : [-b, -a]);
-    for (const zk of BAYS) {
-      for (const dir of [1, -1]) {
-        const c = zk - dir * SEAT_Z;
-        const seg = (x0, x1, y0, y1, z0, z1) => {
-          const [a, b] = span(x0, x1);
-          boxes.push([a, y0, c + Math.min(z0 * dir, z1 * dir), b, y1, c + Math.max(z0 * dir, z1 * dir)]);
-        };
-        seg(SEAT_X - 0.315, SEAT_X + 0.315, FLOOR + 0.11, FLOOR + 0.43, -0.25, 0.265);
-        seg(SEAT_X - 0.255, SEAT_X + 0.255, FLOOR + 0.43, FLOOR + 1.07, -0.262, -0.215);
-        seg(SEAT_X - 0.34, SEAT_X - 0.285, FLOOR + 0.42, FLOOR + 0.64, -0.24, 0.23);
-        seg(SEAT_X + 0.285, SEAT_X + 0.34, FLOOR + 0.42, FLOOR + 0.64, -0.24, 0.23);
-      }
-      const [a, b] = span(TOP_X0 + 0.04, TOP_X1 - 0.01);
-      boxes.push([a, TABLE_TOP - 0.03, zk - 0.26, b, TABLE_TOP - 0.012, zk + 0.26]);
-      const [c, d] = span(0.86, 0.94);
-      boxes.push([c, FLOOR, zk - 0.04, d, TABLE_TOP - 0.05, zk + 0.04]);
-    }
-    const [a, b] = span(1.05, 1.3);
-    boxes.push([a, 3.095, -7.45, b, 3.108, 7.45]);
-  }
-  const lamps = [];
-  for (const s of [1, -1]) {
-    for (const zk of BAYS) lamps.push({ x: s * LAMP_X, y: TABLE_TOP + 0.31, z: zk, power: 0.62, soft: 0.05, range: 2.2, reach: 0.15, shade: true });
-    for (const zp of PILLARS) lamps.push({ x: s * 1.2, y: 3.0, z: zp, power: 0.24, soft: 0.07, range: 1.5, reach: 0.12 });
-  }
-  for (const zp of PILLARS) lamps.push({ x: 0, y: 3.66, z: zp, power: 1.05, soft: 0.25, range: 2.8, reach: 0.18, down: true });
+  const { boxes, lamps } = createSaloonBakeInputs({
+    bays: BAYS, seatX: SEAT_X, seatZ: SEAT_Z, floor: FLOOR, tableTop: TABLE_TOP,
+    topX0: TOP_X0, topX1: TOP_X1, lampX: LAMP_X, pillars: PILLARS,
+  });
   const baker = createBaker({ boxes, lamps });
 
   const spec = {
