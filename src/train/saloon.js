@@ -13,6 +13,7 @@ import { COACH } from './consist.js';
 import { mulberry32 } from '../core/rng.js';
 import { CEILING_PROFILE as CEIL, ceilingY } from './saloon-geometry.js';
 import { createSaloonShadowProxy } from './saloon-shadow-proxy.js';
+import { createPillow } from './saloon-pillow.js';
 
 const LAYOUT = {
   color: [3, [1, 1, 1]],
@@ -30,30 +31,6 @@ const PILLARS = [-5.25, -3.15, -1.05, 1.05, 3.15, 5.25];
 const SEAT_X = COACH.seatCentreX, SEAT_Z = COACH.seatOffsetZ;
 const TABLE_TOP = FLOOR + 0.72;
 const LAMP_X = 1.16;
-
-/** A rounded box with vertices spread over every face, so it can be shaped and lit per vertex. */
-function pillow(w, h, d, r, step = 0.04, shape = null) {
-  const n = (v) => Math.max(4, Math.ceil(v / step));
-  const g = new THREE.BoxGeometry(w, h, d, n(w), n(h), n(d));
-  const pos = g.attributes.position, nor = g.attributes.normal;
-  const radius = Math.min(r, w * 0.499, h * 0.499, d * 0.499);
-  const half = [w / 2, h / 2, d / 2];
-  for (let i = 0; i < pos.count; i++) {
-    const p = [pos.getX(i), pos.getY(i), pos.getZ(i)];
-    // crowd the vertices toward the edges, where the surface turns
-    for (let k = 0; k < 3; k++) { const t = p[k] / half[k]; p[k] = Math.sign(t) * Math.abs(t) ** 0.62 * half[k]; }
-    const c = p.map((v, k) => Math.max(-(half[k] - radius), Math.min(half[k] - radius, v)));
-    const e = [p[0] - c[0], p[1] - c[1], p[2] - c[2]];
-    const l = Math.hypot(...e);
-    if (l > 1e-6) {
-      pos.setXYZ(i, c[0] + (e[0] / l) * radius, c[1] + (e[1] / l) * radius, c[2] + (e[2] / l) * radius);
-      nor.setXYZ(i, e[0] / l, e[1] / l, e[2] / l);
-    }
-  }
-  const part = fromGeometry(g);
-  if (shape) part.warp((x, y, z) => shape(x, y, z), true);
-  return part;
-}
 
 export function buildSaloon(ctx, textures, materials) {
   const rand = mulberry32(1927);
@@ -223,7 +200,7 @@ export function buildSaloon(ctx, textures, materials) {
   const suitcase = (s, z, len, h, d, tone) => {
     const y = 3.122 + h / 2;
     const x = s * 1.17;
-    bk.matte.add(pillow(d, h, len, 0.022, 0.05).at(x, y, z), paint(tone, 0.42, 0.045));
+    bk.matte.add(createPillow(d, h, len, 0.022, 0.05).at(x, y, z), paint(tone, 0.42, 0.045));
     for (const dz of [-len * 0.28, len * 0.28]) bk.matte.add(slab(x - d / 2 - 0.004, x + d / 2 + 0.004, y - h / 2 - 0.002, y + h / 2 + 0.004, z + dz - 0.016, z + dz + 0.016, 0.004, 1), paint([0.045, 0.018, 0.007], 0.5));
     bk.metal.add(torus(0.045, 0.007, 5, 14, Math.PI).ry(Math.PI / 2).at(s * (1.17 - d / 2 - 0.008), y, z), brass);
     for (const dz of [-len / 2 + 0.025, len / 2 - 0.025]) for (const dy of [-h / 2 + 0.025, h / 2 - 0.025]) bk.metal.add(sphere(0.019, 8, 6).at(s * (1.17 - d / 2), y + dy, z + dz), brass);
@@ -318,13 +295,13 @@ export function buildSaloon(ctx, textures, materials) {
     for (const x of [-0.275, 0.275]) {
       for (const z of [-0.235, 0.215]) add('wood', lathe([[0, 0], [0.019, 0], [0.032, 0.018], [0.022, 0.046], [0.034, 0.082], [0.036, 0.104]], 14).at(x, 0, z), mahogany(0.7, 'v'));
     }
-    add('wood', pillow(0.67, 0.062, 0.54, 0.018, 0.07).at(0, 0.13, -0.006), mahogany(0.9));
-    add('velvet', pillow(0.655, 0.15, 0.525, 0.036, 0.075).at(0, 0.232, -0.008), claret);
+    add('wood', createPillow(0.67, 0.062, 0.54, 0.018, 0.07).at(0, 0.13, -0.006), mahogany(0.9));
+    add('velvet', createPillow(0.655, 0.15, 0.525, 0.036, 0.075).at(0, 0.232, -0.008), claret);
     add('metal', cyl(0.0048, 0.64, 6, 'x').at(0, 0.163, 0.262), brass);
     for (let k = -9; k <= 9; k++) add('metal', sphere(0.0085, 5, 3).at(k * 0.033, 0.186, 0.256), brass);
 
     // seat cushion with a gentle crown
-    add('velvet', pillow(0.52, 0.15, 0.455, 0.062, 0.046, (x, y, z) => {
+    add('velvet', createPillow(0.52, 0.15, 0.455, 0.062, 0.046, (x, y, z) => {
       const crown = Math.max(0, 1 - (x / 0.26) ** 2) * Math.max(0, 1 - (z / 0.228) ** 2);
       return [x, y > 0 ? y + 0.03 * crown : y, z];
     }).at(0, 0.38, 0.075), crimson);
@@ -453,7 +430,7 @@ export function buildSaloon(ctx, textures, materials) {
       // carried on round the top of the wing into the seam of the back, so the cord has no loose end
       rimPath.push([s * 0.309, 1.064, -0.272], seamAt(s * (BW + 0.004), 1.03), seamAt(s * (BW - 0.001), 0.985));
       add('velvet', tube(rimPath, 0.0066, 5, 36), braid);
-      add('velvet', pillow(0.082, 0.31, 0.51, 0.03, 0.085).at(s * 0.302, 0.45, -0.014), claret);
+      add('velvet', createPillow(0.082, 0.31, 0.51, 0.03, 0.085).at(s * 0.302, 0.45, -0.014), claret);
       add('velvet', cyl(0.06, 0.455, 18, 'z').at(s * 0.299, 0.607, 0.012), crimson);
       add('velvet', sphere(0.06, 14, 8).scale(1, 1, 0.45).at(s * 0.299, 0.607, 0.236), crimson);
       add('wood', toAxis(lathe([[0.062, 0], [0.058, 0.014], [0.042, 0.022], [0.03, 0.014], [0.016, 0.024], [0, 0.026]], 24), 'z').at(s * 0.299, 0.607, 0.248), mahogany(1.2));
@@ -576,7 +553,7 @@ export function buildSaloon(ctx, textures, materials) {
   /** A dinner napkin pressed into thirds and folded over: soft layers with rounded, slightly uneven edges. */
   const napkin = (x, z, y, turn) => {
     const leaf = (w, h, d, ox, oy, oz, lift, k) => {
-      const part = pillow(w, h, d, Math.min(h * 0.48, 0.0026), 0.0085, (px, py, pz) => {
+      const part = createPillow(w, h, d, Math.min(h * 0.48, 0.0026), 0.0085, (px, py, pz) => {
         const across = px / (w / 2), along = pz / (d / 2);
         const puff = (1 - across * across) * (1 - along * along * 0.7);
         const crease = 0.0022 * Math.exp(-((px - 0.007 * k) ** 2) / 0.000035);
