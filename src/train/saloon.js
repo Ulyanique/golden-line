@@ -16,6 +16,7 @@ import { createSaloonShadowProxy } from './saloon-shadow-proxy.js';
 import { createPillow } from './saloon-pillow.js';
 import { createSaloonAtlasPanel } from './saloon-panels.js';
 import { createSaloonBakeInputs } from './saloon-bake-layout.js';
+import { saloonWallPanelCorners } from './saloon-wall-geometry.js';
 
 const LAYOUT = {
   color: [3, [1, 1, 1]],
@@ -69,11 +70,7 @@ export function buildSaloon(ctx, textures, materials) {
     bk.art.add(part, { ...style, color: [k, k, k], sr: [rough, 0.04] });
   };
   /** An upright panel on a side wall, facing the aisle. */
-  const onWall = (s, off, zc, yc, w, h) => {
-    const x = s * (WALL - off);
-    const z0 = zc - s * (w / 2), z1 = zc + s * (w / 2);
-    return [[x, yc - h / 2, z0], [x, yc - h / 2, z1], [x, yc + h / 2, z1], [x, yc + h / 2, z0]];
-  };
+  const onWall = (s, off, zc, yc, w, h) => saloonWallPanelCorners(s, WALL, off, zc, yc, w, h);
   /** A raised moulding framing a rectangle on a side wall. */
   const wallFrame = (s, zc, yc, w, h, r, profile, recipe, bucket = 'wood', cs = 4) => {
     bk[bucket].add(moulding((o) => roundedRect(zc, yc, w + 2 * o, h + 2 * o, r + o, cs), profile, (z, y, lift) => [s * (WALL - lift), y, z], [-s, 0, 0]), recipe);
