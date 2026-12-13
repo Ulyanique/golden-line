@@ -2,10 +2,7 @@
 // the sides of the approach cutting, ivy, and a brick-lined bore that follows the curve between them.
 import { createBatter } from './tunnel-geometry.js';
 import { buildLining } from './tunnel-lining.js';
-import { buildBanks } from './tunnel-banks.js';
-import { buildTurf } from './tunnel-turf.js';
-import { buildScrub } from './tunnel-scrub.js';
-import { buildIvy } from './tunnel-ivy.js';
+import { buildPortalVegetation } from './tunnel-portal-vegetation.js';
 import { createPortalArchProfile } from './tunnel-portal-profile.js';
 import { emitPortalFacadeWall } from './tunnel-portal-facade.js';
 import { createPortalReveal } from './tunnel-reveal.js';
@@ -80,25 +77,7 @@ function* buildPortal({ helpers, materials }, seg, emit, zp, out, zRef) {
   emit(w.geometry(), materials.masonry, zRef, { cast: true, name: out < 0 ? 'portal-in' : 'portal-out' });
   yield;
   const faces = { [-1]: createBatter(wings[-1], -1, liftAt), [1]: createBatter(wings[1], 1, liftAt) };
-  // which way this face looks, and where it stands: its planting is drawn only for cameras on that side
-  const face = (mesh) => { if (mesh) mesh.userData.face = [zp, out]; };
-  const ivy = yield* buildIvy(helpers, seg, zp, out, zRef, P, horizonHigh, faces);
-  yield;
-  emit(ivy, materials.ivy, zRef, { cast: true, name: 'portal-ivy' });
-  const turf = yield* buildTurf(helpers, zp, out, zRef);
-  face(emit(turf, materials.turf, zRef, { cast: false, name: 'portal-turf', renderOrder: -1 }));
-  yield;
-  // (no shadows from the scrub: on the sun side it would hold the engine in shade as it comes out)
-  const scrub = yield* buildScrub(helpers, seg, zp, out, zRef, P);
-  yield;
-  face(emit(scrub, materials.ivy, zRef, { cast: false, name: 'portal-scrub', renderOrder: -1 }));
-  // one mesh to each bank: either is small enough to compile without a hitch
-  for (const s of [-1, 1]) {
-    const straw = yield* buildBanks(helpers, seg, zp, out, zRef, P, s);
-    yield;
-    face(emit(straw, materials.straw, zRef, { cast: false, name: 'portal-grass', renderOrder: -1 }));
-    yield;
-  }
+  yield* buildPortalVegetation({ helpers, seg, zp, out, zRef, P, horizonHigh, faces, materials, emit });
 }
 
 /**
