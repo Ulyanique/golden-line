@@ -3,6 +3,7 @@ import { hashFloat } from '../core/rng.js';
 import { lin } from '../core/math.js';
 import { COLUMNS } from '../world/chunk.js';
 import { createDrawnGround } from './tunnel-geometry.js';
+import { portalCopingHeight } from './tunnel-coping.js';
 
 // the colours of late-summer grass, root and tip, as linear triples
 const STRAWS = [
@@ -51,7 +52,7 @@ export function* buildBanks(helpers, seg, zp, out, zRef, P, s) {
     const ww = toe ? 15 + rand() * 33 : 8 + rand() * 39;
     const u = toe ? 3.35 + rand() * rand() * 2.8 : 3.7 + rand() * rand() * 3 + rand() * 4.6;
     const ground = heightAt(s * u, ww);
-    if (ground < (toe ? -0.8 : -0.55) || ground < copingAt(ww) + 0.12) continue;   // under a coping the face is stone
+    if (ground < (toe ? -0.8 : -0.55) || ground < portalCopingHeight(ww) + 0.12) continue;   // under a coping the face is stone
     const slope = (heightAt(s * (u + 0.4), ww) - heightAt(s * (u - 0.4), ww)) / 0.8;
     if (slope < (toe ? 0.04 : 0.16)) continue;           // the banks only, not the open ground past them
     // species keep together in drifts

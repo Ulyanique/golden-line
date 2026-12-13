@@ -4,8 +4,7 @@ import { hashFloat } from '../core/rng.js';
 import { COLUMNS } from '../world/chunk.js';
 import { createDrawnGround } from './tunnel-geometry.js';
 import { skyline } from './tunnel-banks.js';
-
-const copingAt = (ww) => (ww < 19.6 ? 11.3 - 10.2 * Math.min(1, Math.max(0, ww / 18.5)) ** 0.9 : -9);
+import { portalCopingHeight } from './tunnel-coping.js';
 
 /**
  * Brambles, hazel and birch scrub heaped over the cutting: lumpy mounds of small leaf sprays, green, going
@@ -42,7 +41,7 @@ export function* buildScrub(helpers, seg, zp, out, zRef, P) {
     const ww = 9 + rand() * 40, u = 4.4 + rand() * 7;
     if (out > 0 && s > 0 && ww > 31 && u < 9) continue;
     const base = ground(s * u, zp + out * ww);
-    if (base < -0.4 || base < copingAt(ww) + 0.25) continue;
+    if (base < -0.4 || base < portalCopingHeight(ww) + 0.25) continue;
     const slope = (ground(s * (u + 0.5), zp + out * ww) - ground(s * (u - 0.5), zp + out * ww));
     const radius = 0.3 + rand() * rand() * 0.8;
     // green, with drifts already turning
