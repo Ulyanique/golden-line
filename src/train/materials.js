@@ -9,6 +9,7 @@ import {
   faceDirection, transformNormalToView, normalWorld, atan, If, toneMappingExposure, output, luminance,
 } from 'three/tsl';
 import { FIREHOLE, backheadZ } from './cab.js';
+import { createHaloMaterial } from './halo-material.js';
 
 export function createMaterials(ctx, tex) {
   const { atmosphere, textures, g } = ctx;
@@ -987,17 +988,7 @@ export function createMaterials(ctx, tex) {
     lens.colorNode = tint.mul(lamps.mul(0.999).add(0.001)).add(glass.mul(lamps.mul(0.85).oneMinus()));
   }
 
-  function haloMaterial() {
-    const m = new THREE.SpriteNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
-    m.name = 'train-halo';
-    m.fog = false;
-    const tintU = uniform(new THREE.Color()).onObjectUpdate(({ object }, self) => self.value.copy(object.userData.haloColour));
-    const strength = per('halo', 0);
-    const r = length(uv().sub(0.5)).mul(2);
-    const f = max(exp(r.mul(r).mul(-26)).mul(1.0).add(exp(r.mul(r).mul(-5.5)).mul(0.16)).sub(0.0007), 0);
-    m.colorNode = vec4(tintU.mul(f).mul(strength), 1);
-    return m;
-  }
+  const haloMaterial = () => createHaloMaterial(per);
 
   return { shared, paint: paintMaterial(), cab: cabMaterial(), mapped: mappedGlass(), clear: clearGlass(), saloon, lens, haloMaterial, shadowOnly };
 }
