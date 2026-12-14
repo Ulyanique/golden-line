@@ -10,6 +10,7 @@ import { ATLAS_VARIANTS, WISPY_FIRST } from './puff-atlas.js';
 import { samplePlumeBillow } from './plume-billows.js';
 import { createPlumeSpine } from './plume-spine.js';
 import { createLocomotivePose } from './plume-pose.js';
+import { createPlumeTunnelSpans } from './plume-tunnel-spans.js';
 
 export const CAPACITY = 1900;
 const CORE = 0, KNUCKLE = 1, COCK = 2, VALVE = 3, BURST = 4, JET = 5, WISP = 6, SWELL = 7, MOUTH = 8;
@@ -57,22 +58,7 @@ export function createPlume({ world, consist }) {
   const { poseAt: locoPose, anchorAt } = createLocomotivePose(track, VEHICLE_SPECS.loco);
 
   // -------------------------------------------------------------- tunnels near the train
-  let spans = [];
-  let spanKey = -1e9;
-  function refreshSpans(z) {
-    if (Math.abs(z - spanKey) < 60) return;
-    spanKey = z;
-    spans = [];
-    for (const seg of layout.inRange(z - 900, z + 700)) {
-      if (seg.type !== 'tunnel') continue;
-      const [a, b] = terrain.tunnelSpan(seg);
-      spans.push([a, b, track.sOfZ(b)]);          // third: arc length at the way out
-    }
-  }
-  function spanAt(z, margin = 0) {
-    for (let i = 0; i < spans.length; i++) if (z > spans[i][0] - margin && z < spans[i][1] + margin) return spans[i];
-    return null;
-  }
+  const { refresh: refreshSpans, spanAt } = createPlumeTunnelSpans({ layout, terrain, track });
 
   // -------------------------------------------------------------- birth
   function alloc() {
