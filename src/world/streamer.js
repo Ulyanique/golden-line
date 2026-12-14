@@ -2,6 +2,7 @@
 // segment-owned things (water, structures) are announced to subscribers, at most a little per frame.
 import ChunkWorker from './chunk-worker.js?worker&inline';
 import { CHUNK_LEN } from './config.js';
+import { cancelQueuedJob, createStreamerDisposer, failStreamerWorker, notifyStreamListeners, rejectQueuedJobsIfUnavailable } from './streamer-lifecycle.js';
 
 const BEHIND = 1100;
 const AHEAD = 2500;
@@ -14,31 +15,58 @@ export function createStreamer(world, { workers = Math.max(2, Math.min(5, (navig
   const jobs = new Map();   // id -> { resolve, reject }
   const queue = [];         // { id, type, index, priority }
   let nextId = 1;
+  let disposed = false;
 
-  for (let i = 0; i < workers; i++) {
-    const worker = new ChunkWorker();
-    const slot = { worker, busy: false };
-    worker.onmessage = (event) => {
-      slot.busy = false;
-      const { id, data, error } = event.data;
-      const job = jobs.get(id);
-      jobs.delete(id);
-      if (job) { if (error) job.reject(new Error(error)); else job.resolve(data); }
-      pump();
-    };
-    worker.onerror = (event) => console.error('[streamer] worker error', event.message);
-    worker.postMessage({ type: 'init', seed: world.seed });
-    pool.push(slot);
+  try {
+    for (let i = 0; i < workers; i++) {
+      const worker = new ChunkWorker();
+      const slot = { worker, busy: false, failed: false, jobId: null };
+      worker.onmessage = (event) => {
+        if (disposed) return;
+        slot.busy = false;
+        slot.jobId = null;
+        const { id, data, error } = event.data;
+        const job = jobs.get(id);
+        jobs.delete(id);
+        if (job) { if (error) job.reject(new Error(error)); else job.resolve(data); }
+        pump();
+      };
+      worker.onerror = (event) => {
+        if (disposed) return;
+        event.preventDefault?.();
+        failStreamerWorker({
+          slot, jobs, error: new Error(event.message || 'chunk worker failed'),
+          onError: (error) => console.error('[streamer] worker cleanup failed:', error),
+        });
+        pump();
+      };
+      pool.push(slot);
+      worker.postMessage({ type: 'init', seed: world.seed });
+    }
+  } catch (error) {
+    for (const slot of pool) {
+      slot.failed = true;
+      try { slot.worker.terminate(); } catch {}
+    }
+    throw error;
   }
 
   function pump() {
+    if (disposed) return;
+    if (rejectQueuedJobsIfUnavailable({ pool, queue, jobs })) return;
     for (const slot of pool) {
-      if (slot.busy || !queue.length) continue;
+      if (slot.failed || slot.busy || !queue.length) continue;
       let best = 0;
       for (let i = 1; i < queue.length; i++) if (queue[i].priority < queue[best].priority) best = i;
       const [job] = queue.splice(best, 1);
       slot.busy = true;
-      slot.worker.postMessage({ type: job.type, index: job.index, id: job.id });
+      slot.jobId = job.id;
+      try {
+        slot.worker.postMessage({ type: job.type, index: job.index, id: job.id });
+      } catch (error) {
+        failStreamerWorker({ slot, jobs, error, onError: (failure) => console.error('[streamer] worker cleanup failed:', failure) });
+        pump();
+      }
     }
   }
 
@@ -49,11 +77,17 @@ export function createStreamer(world, { workers = Math.max(2, Math.min(5, (navig
     return { id, promise };
   }
 
+  const cancelQueued = (jobId, reason) => cancelQueuedJob({ queue, jobs }, jobId, reason);
+
   const chunkListeners = [];
   const segmentListeners = [];
   const chunks = new Map();    // index -> { state: 'queued'|'ready'|'live', data, job }
   const segments = new Map();  // segIndex -> { seg, state, water, job }
   let focus = [0];
+  const disposeResources = createStreamerDisposer({
+    pool, jobs, queue, chunkListeners, segmentListeners, chunks, segments,
+    onError: (error) => console.error('[streamer] cleanup failed:', error),
+  });
 
   const chunkRange = (z, behind, ahead) => [Math.floor((z - behind) / CHUNK_LEN), Math.floor((z + ahead) / CHUNK_LEN)];
 
@@ -77,6 +111,7 @@ export function createStreamer(world, { workers = Math.max(2, Math.min(5, (navig
   }
 
   function sync() {
+    if (disposed) return;
     const wanted = wantedChunks();
     for (const [index, priority] of wanted) {
       let c = chunks.get(index);
@@ -88,7 +123,10 @@ export function createStreamer(world, { workers = Math.max(2, Math.min(5, (navig
         job.promise.then((data) => {
           if (chunks.get(index) !== c) return;
           c.data = data; c.state = 'ready';
-        }, (error) => { console.error(`[streamer] chunk ${index}: ${error.message}`); chunks.delete(index); });
+        }, (error) => {
+          if (!disposed) console.error(`[streamer] chunk ${index}: ${error.message}`);
+          chunks.delete(index);
+        });
       } else if (c.state === 'queued') {
         const q = queue.find((j) => j.id === c.jobId);
         if (q) q.priority = priority;
@@ -98,11 +136,8 @@ export function createStreamer(world, { workers = Math.max(2, Math.min(5, (navig
       if (wanted.has(index)) continue;
       const z = (index + 0.5) * CHUNK_LEN;
       if (focus.some((f) => z > f - BEHIND - KEEP_MARGIN && z < f + AHEAD + KEEP_MARGIN)) continue;
-      if (c.state === 'live') for (const l of chunkListeners) l.remove(index);
-      if (c.state === 'queued') {
-        const qi = queue.findIndex((j) => j.id === c.jobId);
-        if (qi >= 0) { queue.splice(qi, 1); jobs.delete(c.jobId); }
-      }
+      if (c.state === 'live') notifyStreamListeners(chunkListeners, 'remove', [index], (error) => console.error('[streamer] chunk removal failed:', error));
+      if (c.state === 'queued') cancelQueued(c.jobId, new Error(`chunk ${index} is no longer needed`));
       chunks.delete(index);
     }
 
@@ -119,12 +154,16 @@ export function createStreamer(world, { workers = Math.max(2, Math.min(5, (navig
         job.promise.then((water) => {
           if (segments.get(index) !== entry) return;
           entry.water = water; entry.state = 'ready';
-        }, (error) => { console.error(`[streamer] water ${index}: ${error.message}`); entry.state = 'ready'; });
+        }, (error) => {
+          if (!disposed) console.error(`[streamer] water ${index}: ${error.message}`);
+          entry.state = 'ready';
+        });
       }
     }
     for (const [index, entry] of segments) {
       if (wantedSeg.has(index)) continue;
-      if (entry.state === 'live') for (const l of segmentListeners) l.remove(entry.seg);
+      if (entry.state === 'live') notifyStreamListeners(segmentListeners, 'remove', [entry.seg], (error) => console.error('[streamer] segment removal failed:', error));
+      if (entry.state === 'queued') cancelQueued(entry.jobId, new Error(`segment ${index} is no longer needed`));
       segments.delete(index);
     }
     pump();
@@ -132,6 +171,7 @@ export function createStreamer(world, { workers = Math.max(2, Math.min(5, (navig
 
   /** Hand finished work to the renderer. `budget` limits uploads per frame to avoid hitches. */
   function apply(budget = 1) {
+    if (disposed) return 0;
     let done = 0;
     const ready = [];
     for (const [index, c] of chunks) if (c.state === 'ready') ready.push([index, c]);
@@ -143,14 +183,14 @@ export function createStreamer(world, { workers = Math.max(2, Math.min(5, (navig
       });
       for (const [index, c] of ready) {
         if (done >= budget) break;
-        for (const l of chunkListeners) l.add(c.data);
+        notifyStreamListeners(chunkListeners, 'add', [c.data], (error) => console.error('[streamer] chunk add failed:', error));
         c.state = 'live'; c.data = null; done++;
       }
     }
     for (const entry of segments.values()) {
       if (done >= budget) break;
       if (entry.state !== 'ready') continue;
-      for (const l of segmentListeners) l.add(entry.seg, entry.water);
+      notifyStreamListeners(segmentListeners, 'add', [entry.seg, entry.water], (error) => console.error('[streamer] segment add failed:', error));
       entry.state = 'live'; entry.water = null; done++;
     }
     return done;
@@ -166,14 +206,32 @@ export function createStreamer(world, { workers = Math.max(2, Math.min(5, (navig
 
   return {
     /** Subscribers: { add(data), remove(index) } */
-    onChunk(listener) { chunkListeners.push(listener); },
+    onChunk(listener) {
+      if (disposed) return () => {};
+      chunkListeners.push(listener);
+      return () => {
+        const index = chunkListeners.indexOf(listener);
+        if (index >= 0) chunkListeners.splice(index, 1);
+      };
+    },
     /** Subscribers: { add(seg, waterData), remove(seg) } */
-    onSegment(listener) { segmentListeners.push(listener); },
+    onSegment(listener) {
+      if (disposed) return () => {};
+      segmentListeners.push(listener);
+      return () => {
+        const index = segmentListeners.indexOf(listener);
+        if (index >= 0) segmentListeners.splice(index, 1);
+      };
+    },
     /** The first entry is the train; extra entries preload places the director is about to cut to. */
-    setFocus(...zs) { focus = zs; sync(); },
+    setFocus(...zs) { if (!disposed) { focus = zs; sync(); } },
     apply,
     isReady,
     get pending() { return queue.length + pool.filter((s) => s.busy).length; },
-    dispose() { for (const slot of pool) slot.worker.terminate(); },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      disposeResources();
+    },
   };
 }

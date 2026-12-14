@@ -11,6 +11,12 @@ import { createBaker, bakeGeometry } from './bake.js';
 import { windowOutline, OVAL } from './coach.js';
 import { COACH } from './consist.js';
 import { mulberry32 } from '../core/rng.js';
+import { mirroredCeilingProfile, sampleCeilingProfile, ceilingY } from './saloon-geometry.js';
+import { createSaloonShadowProxy } from './saloon-shadow-proxy.js';
+import { createPillow } from './saloon-pillow.js';
+import { createSaloonAtlasPanel } from './saloon-panels.js';
+import { createSaloonBakeInputs } from './saloon-bake-layout.js';
+import { saloonWallPanelCorners } from './saloon-wall-geometry.js';
 
 const LAYOUT = {
   color: [3, [1, 1, 1]],
@@ -28,76 +34,6 @@ const PILLARS = [-5.25, -3.15, -1.05, 1.05, 3.15, 5.25];
 const SEAT_X = COACH.seatCentreX, SEAT_Z = COACH.seatOffsetZ;
 const TABLE_TOP = FLOOR + 0.72;
 const LAMP_X = 1.16;
-
-const CEIL = [[1.31, 3.34], [1.265, 3.49], [1.12, 3.61], [0.86, 3.705], [0.55, 3.762], [0.28, 3.785], [0, 3.792]];
-/** What casts the furniture's shadows: a few hundred triangles standing in for half a million. */
-function shadowProxy() {
-  const b = new Bucket({});
-  const chair = new Part();
-  chair.append(slab(-0.3, 0.3, 0.13, 0.43, -0.245, 0.24));
-  chair.append(extrude([[-0.268, 0.42], [0.268, 0.42], [0.268, 1.03], [0.19, 1.082], [0, 1.108], [-0.19, 1.082], [-0.268, 1.03]], 0.05).at(0, 0, -0.234));
-  for (const s of [1, -1]) {
-    const wing = extrudeSide([[-0.262, 0.62], [-0.09, 0.66], [-0.062, 0.84], [-0.14, 1.0], [-0.22, 1.055], [-0.262, 1.055]], 0.29, 0.326);
-    chair.append(s > 0 ? wing : wing.mirrorX());
-    chair.append(cyl(0.042, 0.43, 8, 'z').at(s * 0.31, 0.605, 0.01));
-    chair.append(slab(s * 0.285, s * 0.33, 0.42, 0.6, -0.23, 0.22));
-  }
-  const matrix = new THREE.Matrix4();
-  for (const s of [1, -1]) {
-    for (const zk of BAYS) {
-      for (const turned of [false, true]) {
-        matrix.makeRotationY(turned ? Math.PI : 0).setPosition(s * SEAT_X, FLOOR, zk + (turned ? SEAT_Z : -SEAT_Z));
-        b.add(chair.clone().apply(matrix));
-      }
-      b.add(slab(s * 0.5, s * 1.29, TABLE_TOP - 0.03, TABLE_TOP - 0.012, zk - 0.265, zk + 0.265));
-      b.add(rodBetween([s * 0.9, FLOOR, zk], [s * 0.9, TABLE_TOP - 0.03, zk], 0.026, 6));
-      b.add(lathe([[0.1, 0.255], [0.048, 0.378]], 12).at(s * LAMP_X, TABLE_TOP + 0.006, zk));
-      b.add(rodBetween([s * LAMP_X, TABLE_TOP, zk], [s * LAMP_X, TABLE_TOP + 0.27, zk], 0.008, 4));
-      b.add(cyl(0.062, 0.012, 10).at(s * LAMP_X, TABLE_TOP + 0.012, zk));
-      b.add(sphere(0.048, 8, 6).at(s * 0.96, TABLE_TOP + 0.062, zk - 0.04));
-      b.add(cyl(0.028, 0.045, 8).at(s * 0.59, TABLE_TOP + 0.032, zk + 0.055));
-    }
-    for (const x of [1.045, 1.17]) b.add(rodBetween([s * x, 3.105, -7.45], [s * x, 3.105, 7.45], 0.01, 4));
-    for (let z = -7.4; z <= 7.41; z += 0.23) b.add(rodBetween([s * 1.3, 3.11, z], [s * 1.045, 3.103, z], 0.006, 3));
-  }
-  for (const [s, z, len] of [[1, 1.62, 0.46], [1, -3.55, 0.5], [-1, 0.55, 0.58], [-1, 2.55, 0.38], [-1, -2.2, 0.46], [1, 4.7, 0.42]]) {
-    b.add(slab(s * 1.08, s * 1.26, 3.14, 3.22, z - len / 2, z + len / 2));
-  }
-  return b.build();
-}
-
-function ceilingY(x) {
-  const ax = Math.abs(x);
-  for (let i = 0; i < CEIL.length - 1; i++) {
-    const [x0, y0] = CEIL[i], [x1, y1] = CEIL[i + 1];
-    if (ax <= x0 && ax >= x1) return y0 + ((x0 - ax) / (x0 - x1)) * (y1 - y0);
-  }
-  return CEIL[0][1];
-}
-
-/** A rounded box with vertices spread over every face, so it can be shaped and lit per vertex. */
-function pillow(w, h, d, r, step = 0.04, shape = null) {
-  const n = (v) => Math.max(4, Math.ceil(v / step));
-  const g = new THREE.BoxGeometry(w, h, d, n(w), n(h), n(d));
-  const pos = g.attributes.position, nor = g.attributes.normal;
-  const radius = Math.min(r, w * 0.499, h * 0.499, d * 0.499);
-  const half = [w / 2, h / 2, d / 2];
-  for (let i = 0; i < pos.count; i++) {
-    const p = [pos.getX(i), pos.getY(i), pos.getZ(i)];
-    // crowd the vertices toward the edges, where the surface turns
-    for (let k = 0; k < 3; k++) { const t = p[k] / half[k]; p[k] = Math.sign(t) * Math.abs(t) ** 0.62 * half[k]; }
-    const c = p.map((v, k) => Math.max(-(half[k] - radius), Math.min(half[k] - radius, v)));
-    const e = [p[0] - c[0], p[1] - c[1], p[2] - c[2]];
-    const l = Math.hypot(...e);
-    if (l > 1e-6) {
-      pos.setXYZ(i, c[0] + (e[0] / l) * radius, c[1] + (e[1] / l) * radius, c[2] + (e[2] / l) * radius);
-      nor.setXYZ(i, e[0] / l, e[1] / l, e[2] / l);
-    }
-  }
-  const part = fromGeometry(g);
-  if (shape) part.warp((x, y, z) => shape(x, y, z), true);
-  return part;
-}
 
 export function buildSaloon(ctx, textures, materials) {
   const rand = mulberry32(1927);
@@ -126,27 +62,15 @@ export function buildSaloon(ctx, textures, materials) {
   const glow = (color, strength, pleat = 0) => ({ color, sr: [strength, pleat], uv: (x, y, z, nx, ny, nz, u, v) => [u, v] });
 
   const inlayQuad = (corners, name, k = 1, nu = 10, nv = 16) => {
-    const [bl, br, , tl] = corners;
-    const [u0, v0, u1, v1] = textures.inlay.rects[name];
-    const u = [br[0] - bl[0], br[1] - bl[1], br[2] - bl[2]], w = [tl[0] - bl[0], tl[1] - bl[1], tl[2] - bl[2]];
-    const n = new THREE.Vector3(...u).cross(new THREE.Vector3(...w)).normalize();
-    const part = surface((a, b) => [bl[0] + u[0] * a + w[0] * b, bl[1] + u[1] * a + w[1] * b, bl[2] + u[2] * a + w[2] * b], nu, nv, () => [n.x, n.y, n.z]);
-    bk.inlay.add(part, { color: [k, k, k], uv: (x, y, z, nx, ny, nz, a, b) => [u0 + (u1 - u0) * a, v0 + (v1 - v0) * b] });
+    const { part, style } = createSaloonAtlasPanel(corners, textures.inlay.rects[name], nu, nv);
+    bk.inlay.add(part, { ...style, color: [k, k, k] });
   };
   const artQuad = (corners, name, k = 1, rough = 0.6, nu = 6, nv = 6) => {
-    const [bl, br, , tl] = corners;
-    const [u0, v0, u1, v1] = textures.art.rects[name];
-    const u = [br[0] - bl[0], br[1] - bl[1], br[2] - bl[2]], w = [tl[0] - bl[0], tl[1] - bl[1], tl[2] - bl[2]];
-    const n = new THREE.Vector3(...u).cross(new THREE.Vector3(...w)).normalize();
-    const part = surface((a, b) => [bl[0] + u[0] * a + w[0] * b, bl[1] + u[1] * a + w[1] * b, bl[2] + u[2] * a + w[2] * b], nu, nv, () => [n.x, n.y, n.z]);
-    bk.art.add(part, { color: [k, k, k], sr: [rough, 0.04], uv: (x, y, z, nx, ny, nz, a, b) => [u0 + (u1 - u0) * a, v0 + (v1 - v0) * b] });
+    const { part, style } = createSaloonAtlasPanel(corners, textures.art.rects[name], nu, nv);
+    bk.art.add(part, { ...style, color: [k, k, k], sr: [rough, 0.04] });
   };
   /** An upright panel on a side wall, facing the aisle. */
-  const onWall = (s, off, zc, yc, w, h) => {
-    const x = s * (WALL - off);
-    const z0 = zc - s * (w / 2), z1 = zc + s * (w / 2);
-    return [[x, yc - h / 2, z0], [x, yc - h / 2, z1], [x, yc + h / 2, z1], [x, yc + h / 2, z0]];
-  };
+  const onWall = (s, off, zc, yc, w, h) => saloonWallPanelCorners(s, WALL, off, zc, yc, w, h);
   /** A raised moulding framing a rectangle on a side wall. */
   const wallFrame = (s, zc, yc, w, h, r, profile, recipe, bucket = 'wood', cs = 4) => {
     bk[bucket].add(moulding((o) => roundedRect(zc, yc, w + 2 * o, h + 2 * o, r + o, cs), profile, (z, y, lift) => [s * (WALL - lift), y, z], [-s, 0, 0]), recipe);
@@ -267,7 +191,7 @@ export function buildSaloon(ctx, textures, materials) {
   const suitcase = (s, z, len, h, d, tone) => {
     const y = 3.122 + h / 2;
     const x = s * 1.17;
-    bk.matte.add(pillow(d, h, len, 0.022, 0.05).at(x, y, z), paint(tone, 0.42, 0.045));
+    bk.matte.add(createPillow(d, h, len, 0.022, 0.05).at(x, y, z), paint(tone, 0.42, 0.045));
     for (const dz of [-len * 0.28, len * 0.28]) bk.matte.add(slab(x - d / 2 - 0.004, x + d / 2 + 0.004, y - h / 2 - 0.002, y + h / 2 + 0.004, z + dz - 0.016, z + dz + 0.016, 0.004, 1), paint([0.045, 0.018, 0.007], 0.5));
     bk.metal.add(torus(0.045, 0.007, 5, 14, Math.PI).ry(Math.PI / 2).at(s * (1.17 - d / 2 - 0.008), y, z), brass);
     for (const dz of [-len / 2 + 0.025, len / 2 - 0.025]) for (const dy of [-h / 2 + 0.025, h / 2 - 0.025]) bk.metal.add(sphere(0.019, 8, 6).at(s * (1.17 - d / 2), y + dy, z + dz), brass);
@@ -285,13 +209,8 @@ export function buildSaloon(ctx, textures, materials) {
 
   // ---------------------------------------------------------------- ceiling
   {
-    const profile = CEIL.concat(CEIL.slice(0, -1).reverse().map(([x, y]) => [-x, y]));
-    const at = (u) => {
-      const k = u * (profile.length - 1);
-      const i = Math.min(profile.length - 2, Math.floor(k));
-      const t = k - i;
-      return [profile[i][0] + (profile[i + 1][0] - profile[i][0]) * t, profile[i][1] + (profile[i + 1][1] - profile[i][1]) * t];
-    };
+    const profile = mirroredCeilingProfile();
+    const at = (u) => sampleCeilingProfile(u, profile);
     bk.matte.add(surface((u, v) => { const [x, y] = at(u); return [x, y, -ENDZ + 2 * ENDZ * v]; }, 36, 150, (x) => [-x * 0.4, -1, 0]), cream);
     // ribs across, gilt lines along
     const rib = (z, w, lift, recipe, bucket) => {
@@ -362,13 +281,13 @@ export function buildSaloon(ctx, textures, materials) {
     for (const x of [-0.275, 0.275]) {
       for (const z of [-0.235, 0.215]) add('wood', lathe([[0, 0], [0.019, 0], [0.032, 0.018], [0.022, 0.046], [0.034, 0.082], [0.036, 0.104]], 14).at(x, 0, z), mahogany(0.7, 'v'));
     }
-    add('wood', pillow(0.67, 0.062, 0.54, 0.018, 0.07).at(0, 0.13, -0.006), mahogany(0.9));
-    add('velvet', pillow(0.655, 0.15, 0.525, 0.036, 0.075).at(0, 0.232, -0.008), claret);
+    add('wood', createPillow(0.67, 0.062, 0.54, 0.018, 0.07).at(0, 0.13, -0.006), mahogany(0.9));
+    add('velvet', createPillow(0.655, 0.15, 0.525, 0.036, 0.075).at(0, 0.232, -0.008), claret);
     add('metal', cyl(0.0048, 0.64, 6, 'x').at(0, 0.163, 0.262), brass);
     for (let k = -9; k <= 9; k++) add('metal', sphere(0.0085, 5, 3).at(k * 0.033, 0.186, 0.256), brass);
 
     // seat cushion with a gentle crown
-    add('velvet', pillow(0.52, 0.15, 0.455, 0.062, 0.046, (x, y, z) => {
+    add('velvet', createPillow(0.52, 0.15, 0.455, 0.062, 0.046, (x, y, z) => {
       const crown = Math.max(0, 1 - (x / 0.26) ** 2) * Math.max(0, 1 - (z / 0.228) ** 2);
       return [x, y > 0 ? y + 0.03 * crown : y, z];
     }).at(0, 0.38, 0.075), crimson);
@@ -497,7 +416,7 @@ export function buildSaloon(ctx, textures, materials) {
       // carried on round the top of the wing into the seam of the back, so the cord has no loose end
       rimPath.push([s * 0.309, 1.064, -0.272], seamAt(s * (BW + 0.004), 1.03), seamAt(s * (BW - 0.001), 0.985));
       add('velvet', tube(rimPath, 0.0066, 5, 36), braid);
-      add('velvet', pillow(0.082, 0.31, 0.51, 0.03, 0.085).at(s * 0.302, 0.45, -0.014), claret);
+      add('velvet', createPillow(0.082, 0.31, 0.51, 0.03, 0.085).at(s * 0.302, 0.45, -0.014), claret);
       add('velvet', cyl(0.06, 0.455, 18, 'z').at(s * 0.299, 0.607, 0.012), crimson);
       add('velvet', sphere(0.06, 14, 8).scale(1, 1, 0.45).at(s * 0.299, 0.607, 0.236), crimson);
       add('wood', toAxis(lathe([[0.062, 0], [0.058, 0.014], [0.042, 0.022], [0.03, 0.014], [0.016, 0.024], [0, 0.026]], 24), 'z').at(s * 0.299, 0.607, 0.248), mahogany(1.2));
@@ -620,7 +539,7 @@ export function buildSaloon(ctx, textures, materials) {
   /** A dinner napkin pressed into thirds and folded over: soft layers with rounded, slightly uneven edges. */
   const napkin = (x, z, y, turn) => {
     const leaf = (w, h, d, ox, oy, oz, lift, k) => {
-      const part = pillow(w, h, d, Math.min(h * 0.48, 0.0026), 0.0085, (px, py, pz) => {
+      const part = createPillow(w, h, d, Math.min(h * 0.48, 0.0026), 0.0085, (px, py, pz) => {
         const across = px / (w / 2), along = pz / (d / 2);
         const puff = (1 - across * across) * (1 - along * along * 0.7);
         const crease = 0.0022 * Math.exp(-((px - 0.007 * k) ** 2) / 0.000035);
@@ -908,35 +827,10 @@ export function buildSaloon(ctx, textures, materials) {
   }
 
   // ---------------------------------------------------------------- bake the light
-  const boxes = [];
-  for (const s of [1, -1]) {
-    const span = (a, b) => (s > 0 ? [a, b] : [-b, -a]);
-    for (const zk of BAYS) {
-      for (const dir of [1, -1]) {
-        const c = zk - dir * SEAT_Z;
-        const seg = (x0, x1, y0, y1, z0, z1) => {
-          const [a, b] = span(x0, x1);
-          boxes.push([a, y0, c + Math.min(z0 * dir, z1 * dir), b, y1, c + Math.max(z0 * dir, z1 * dir)]);
-        };
-        seg(SEAT_X - 0.315, SEAT_X + 0.315, FLOOR + 0.11, FLOOR + 0.43, -0.25, 0.265);
-        seg(SEAT_X - 0.255, SEAT_X + 0.255, FLOOR + 0.43, FLOOR + 1.07, -0.262, -0.215);
-        seg(SEAT_X - 0.34, SEAT_X - 0.285, FLOOR + 0.42, FLOOR + 0.64, -0.24, 0.23);
-        seg(SEAT_X + 0.285, SEAT_X + 0.34, FLOOR + 0.42, FLOOR + 0.64, -0.24, 0.23);
-      }
-      const [a, b] = span(TOP_X0 + 0.04, TOP_X1 - 0.01);
-      boxes.push([a, TABLE_TOP - 0.03, zk - 0.26, b, TABLE_TOP - 0.012, zk + 0.26]);
-      const [c, d] = span(0.86, 0.94);
-      boxes.push([c, FLOOR, zk - 0.04, d, TABLE_TOP - 0.05, zk + 0.04]);
-    }
-    const [a, b] = span(1.05, 1.3);
-    boxes.push([a, 3.095, -7.45, b, 3.108, 7.45]);
-  }
-  const lamps = [];
-  for (const s of [1, -1]) {
-    for (const zk of BAYS) lamps.push({ x: s * LAMP_X, y: TABLE_TOP + 0.31, z: zk, power: 0.62, soft: 0.05, range: 2.2, reach: 0.15, shade: true });
-    for (const zp of PILLARS) lamps.push({ x: s * 1.2, y: 3.0, z: zp, power: 0.24, soft: 0.07, range: 1.5, reach: 0.12 });
-  }
-  for (const zp of PILLARS) lamps.push({ x: 0, y: 3.66, z: zp, power: 1.05, soft: 0.25, range: 2.8, reach: 0.18, down: true });
+  const { boxes, lamps } = createSaloonBakeInputs({
+    bays: BAYS, seatX: SEAT_X, seatZ: SEAT_Z, floor: FLOOR, tableTop: TABLE_TOP,
+    topX0: TOP_X0, topX1: TOP_X1, lampX: LAMP_X, pillars: PILLARS,
+  });
   const baker = createBaker({ boxes, lamps });
 
   const spec = {
@@ -955,6 +849,6 @@ export function buildSaloon(ctx, textures, materials) {
       receive: info.receive ?? true, order: info.order ?? -4,
     });
   }
-  out.push({ name: 'saloon-shadow', geometry: shadowProxy(), material: materials.shadowOnly, cast: true, receive: false, order: 5 });
+  out.push({ name: 'saloon-shadow', geometry: createSaloonShadowProxy(), material: materials.shadowOnly, cast: true, receive: false, order: 5 });
   return out;
 }

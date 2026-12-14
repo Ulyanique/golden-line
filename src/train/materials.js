@@ -9,6 +9,13 @@ import {
   faceDirection, transformNormalToView, normalWorld, atan, If, toneMappingExposure, output, luminance,
 } from 'three/tsl';
 import { FIREHOLE, backheadZ } from './cab.js';
+import { createHaloMaterial } from './halo-material.js';
+import { createSaloonReflection } from './saloon-reflection.js';
+import { createOutsideReflection } from './outside-reflection.js';
+import { createSaloonLampPool } from './saloon-lamp-pool.js';
+import { createSaloonIndirect } from './saloon-indirect.js';
+import { createWindowSun } from './window-sun.js';
+import { createClearGlassMaterial } from './clear-glass-material.js';
 
 export function createMaterials(ctx, tex) {
   const { atmosphere, textures, g } = ctx;
@@ -322,15 +329,7 @@ export function createMaterials(ctx, tex) {
   }
 
   // ---------------------------------------------------------------- reflections of the countryside in glass
-  /** What a window pane or polished panel facing outward reflects: sky, a far tree line, then fields. */
-  const outsideReflection = (R) => {
-    const turn = R.x.div(abs(R.z).add(abs(R.x)).add(1e-4)).add(sign(R.z).mul(0.7));
-    const trees = noise(vec2(turn.mul(0.9), 0.37)).g.mul(0.14).add(noise(vec2(turn.mul(3.3), 0.71)).b.mul(0.06)).sub(0.075);
-    const field = U.groundBounce.mul(noise(vec2(turn.mul(0.55), R.y.mul(2.6))).r.mul(0.9).add(0.35));
-    const wood = field.mul(0.28).add(U.fogAway.mul(0.045));
-    const land = mix(wood, field, smoothstep(0.0, 0.2, R.y.negate()));
-    return mix(land, atmosphere.skyReflect(R), smoothstep(trees.sub(0.012), trees.add(0.012), R.y));
-  };
+  const outsideReflection = createOutsideReflection({ noise, uniforms: U, skyReflect: (ray) => atmosphere.skyReflect(ray) });
 
   const sunSky = () => U.horizonSun.mul(0.5).add(U.mid.mul(0.4)).add(U.glow.mul(U.glowStrength).mul(0.2));
   const awaySky = () => U.horizonAway.mul(0.45).add(U.mid.mul(0.42)).add(U.zenith.mul(0.13));
@@ -346,113 +345,9 @@ export function createMaterials(ctx, tex) {
   // A film key, not a survey: for the windows the sun never lies flatter than this (at golden hour it would
   // skim over every seat) and is swung a little further to the side, so that its slanting window shapes
   // fall across the chair backs, the cloth and the carpet. It still turns with the coach on every curve.
-  const KEY_TAN = Math.tan((24 * Math.PI) / 180);
-  const KEY_TURN = (12 * Math.PI) / 180;
-  const roundBox = (q, half, r) => {
-    const d = abs(q).sub(half).add(r);
-    return length(max(d, vec2(0, 0))).add(min(max(d.x, d.y), 0)).sub(r);
-  };
-  const windowSun = Fn(([p]) => {
-    const raw = modelWorldMatrixInverse.mul(vec4(U.lightDir, 0)).xyz.toVar();
-    // swung toward whichever side of the coach the sun is already on
-    const swing = select(raw.x.greaterThanEqual(0), float(1), float(-1)).mul(select(raw.z.greaterThanEqual(0), float(1), float(-1)));
-    const cs = float(Math.cos(KEY_TURN)), sn = swing.mul(Math.sin(KEY_TURN));
-    const turned = vec2(raw.x.mul(cs).add(raw.z.mul(sn)), raw.z.mul(cs).sub(raw.x.mul(sn))).toVar();
-    const dir = normalize(vec3(turned.x, max(raw.y, length(turned).mul(KEY_TAN)), turned.y)).toVar();
-    const side = select(dir.x.greaterThanEqual(0), float(1), float(-1)).toVar();
-    const sx = max(abs(dir.x), 0.04).toVar();
-    const out = p.x.mul(side).toVar();                 // how far toward the sunward wall the point already is
-    // where the ray meets the glass
-    const t = max(float(1.356).sub(out).div(sx), 0).toVar();
-    const q = p.add(dir.mul(t)).toVar();
-    const zr = q.z.sub(bayOf(q.z));
-    const soft = t.mul(0.0055).add(0.004).toVar();     // the penumbra widens with the distance from the frame
-    const pane = roundBox(vec2(zr, q.y.sub(2.378)), vec2(0.748, 0.336), 0.1);
-    const toplights = roundBox(vec2(abs(zr).sub(0.375), q.y.sub(2.872)), vec2(0.316, 0.072), 0.052);
-    const open = smoothstep(soft, soft.negate(), min(pane, toplights)).mul(step(abs(q.z), 7.1)).toVar();
-    // the glazing bar down the middle of each window
-    const bar = smoothstep(soft.negate(), soft, abs(zr).sub(0.03));
-    open.mulAssign(max(bar, step(2.75, q.y)));
-    // Most surfaces never see a window along this ray, so the rest is only worked out for those that do.
-    If(open.greaterThan(0.001), () => {
-      // curtains and pelmet hang just inside the glass
-      const tc = float(1.25).sub(out).div(sx).toVar();
-      const c = p.add(dir.mul(tc)).toVar();
-      const cz = c.z.sub(bayOf(c.z)).toVar();
-      const upper = clamp(c.y.sub(2.36).div(0.62), 1e-4, 1);
-      const lower = clamp(float(2.36).sub(c.y).div(0.3), 1e-4, 1);
-      const drape = select(c.y.greaterThan(2.36), pow(upper, 1.6).mul(0.17), pow(lower, 0.8).mul(0.082)).add(0.062);
-      const between = smoothstep(soft.negate(), soft, float(0.79).sub(drape).sub(abs(cz)));
-      const hem = float(2.985).sub(abs(sin(cz.add(0.81).div(1.62).mul(Math.PI * 3))).mul(0.062));
-      const underPelmet = smoothstep(soft, soft.negate(), c.y.sub(hem));
-      open.mulAssign(select(tc.greaterThan(0.04), between.mul(underPelmet), float(1)));
+  const windowSun = createWindowSun({ uniforms: U, skyOpen, modelWorldMatrixInverse, bayOf });
 
-      // The furniture, from the same ray. Chair backs stand in pairs half way between the windows, and the
-      // ray can cross two such pairs before it reaches the glass; the table tops shade the floor under them.
-      const ahead = select(dir.z.greaterThanEqual(0), float(1), float(-1)).toVar();
-      const dz = ahead.mul(max(abs(dir.z), 0.05)).toVar();
-      const cell = floor(p.z.sub(1.05).div(2.1)).add(max(ahead, 0)).toVar();
-      const behindBack = (k) => {
-        const zp = cell.add(ahead.mul(k)).mul(2.1).add(1.05);
-        const tp = zp.sub(p.z).div(dz);
-        const h = p.add(dir.mul(tp));
-        const ax = abs(h.x).sub(0.86);
-        const top = float(2.4).sub(ax.mul(ax).mul(0.85));
-        const edge = roundBox(vec2(ax, h.y.sub(top.add(1.28).mul(0.5))), vec2(0.315, top.sub(1.28).mul(0.5)), 0.085);
-        const blur = tp.mul(0.006).add(0.006);
-        return smoothstep(blur, blur.negate(), edge).mul(step(0.16, tp)).mul(step(tp, t)).mul(step(abs(zp), 7.4));
-      };
-      open.mulAssign(behindBack(0).oneMinus().mul(behindBack(1).oneMinus()));
-      const tt = float(1.975).sub(p.y).div(max(dir.y, 0.05)).toVar();
-      const under = p.add(dir.mul(tt));
-      const slabEdge = roundBox(vec2(abs(under.x).sub(0.89), under.z.sub(bayOf(under.z))), vec2(0.42, 0.29), 0.09);
-      const shaded = smoothstep(0.012, -0.012, slabEdge).mul(step(0.02, tt)).mul(step(tt, t));
-      open.mulAssign(shaded.oneMinus());
-    });
-    return open;
-  });
-
-  /** Radiance seen along a reflected ray inside the saloon (vehicle space). */
-  const saloonReflection = Fn(([p, r, rough, level, open, tableDiscs]) => {
-    const rx = safe(r.x), ry = safe(r.y), rz = safe(r.z);
-    const tx = max(select(rx.greaterThan(0), float(1.31), float(-1.31)).sub(p.x).div(rx), 0);
-    const ty = max(select(ry.greaterThan(0), float(3.66), float(1.28)).sub(p.y).div(ry), 0);
-    const tz = max(select(rz.greaterThan(0), float(7.55), float(-7.55)).sub(p.z).div(rz), 0);
-    const t = min(tx, min(ty, tz)).toVar();
-    const h = p.add(r.mul(t)).toVar();
-    const blur = rough.mul(t.add(0.15)).mul(0.9).add(0.012);
-    const zr = h.z.sub(floor(h.z.div(2.1).add(0.5)).mul(2.1));
-    const pane = smoothstep(blur.negate(), blur, float(0.74).sub(abs(zr)))
-      .mul(smoothstep(blur.negate(), blur, h.y.sub(2.06)))
-      .mul(smoothstep(blur.negate(), blur, float(2.96).sub(h.y)))
-      .mul(step(abs(h.z), 7.1));
-    const glassSky = mix(awaySky(), sunSky(), step(0, h.x)).mul(open)
-      .mul(smoothstep(2.18, 2.62, h.y).mul(0.72).add(0.28));
-    const ambient = sunSky().add(awaySky()).mul(0.11).mul(open).add(WARM.mul(level).mul(0.2)).toVar();
-    const onSide = step(tx, t.add(1e-3));
-    const onCeil = step(ty, t.add(1e-3)).mul(step(0, ry));
-    const onFloor = step(ty, t.add(1e-3)).mul(step(ry, 0));
-    const wall = vec3(0.17, 0.05, 0.024).mul(ambient);
-    const out = mix(wall, glassSky, pane.mul(onSide)).toVar();
-    out.assign(mix(out, vec3(0.8, 0.66, 0.48).mul(ambient).mul(1.5), onCeil));
-    out.assign(mix(out, vec3(0.06, 0.018, 0.012).mul(ambient), onFloor));
-    // The lamps themselves, as soft discs.
-    const lampDisc = (at, radius) => {
-      const w = at.sub(p);
-      const d2 = max(dot(w, w), 0.01);
-      const dist = d2.sqrt();
-      const theta2 = max(float(1).sub(dot(w.div(dist), r)).mul(2), 0);
-      const own = float(radius).div(dist);
-      const spread = own.add(rough.mul(0.55));
-      return exp(theta2.div(spread.mul(spread)).negate()).mul(own.mul(own).div(spread.mul(spread)));
-    };
-    const bay = clamp(floor(h.z.div(2.1).add(0.5)), -3, 3).mul(2.1);
-    const tableLamp = lampDisc(vec3(sign(rx).mul(1.14), 2.34, bay), 0.085);
-    const domeZ = clamp(floor(h.z.sub(1.05).div(2.1).add(0.5)), -4, 3).mul(2.1).add(1.05);
-    const dome = lampDisc(vec3(0, 3.66, domeZ), 0.12);
-    out.addAssign(WARM.mul(tableLamp.mul(tableDiscs).add(dome.mul(0.8))).mul(level.mul(4.2).add(0.35)));
-    return out;
-  });
+  const saloonReflection = createSaloonReflection({ safe, sunSky, awaySky, WARM });
 
   // ---------------------------------------------------------------- coach windows seen from outside
   function mappedGlass() {
@@ -704,78 +599,9 @@ export function createMaterials(ctx, tex) {
   }
 
   // ---------------------------------------------------------------- the camera coach's real panes
-  function clearGlass() {
-    const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide });
-    m.name = 'train-clear-glass';
-    m.forceSinglePass = true;
-    const rgba = Fn(() => {
-      const P = positionGeometry;
-      const D = normalize(P.sub(localCamera())).toVar();
-      const side = sign(P.x);
-      const fromOutside = D.x.mul(side).lessThan(0);
-      const facing = clamp(abs(D.x), 0, 1);
-      const rim = pow(float(1).sub(facing), 5);
-      const wob = noise(vec2(P.z.mul(0.31), P.y.mul(0.47))).rg.sub(0.5);
-      const N = normalize(modelWorldMatrix.mul(vec4(side, wob.y.mul(0.03), wob.x.mul(0.045), 0)).xyz);
-      const V = normalize(positionWorld.sub(cameraPosition));
-      const outer = outsideReflection(reflect(V, N)).mul(skyOpen);
-      const R = vec3(D.x.negate(), D.y.add(wob.y.mul(0.004)), D.z).toVar();
-      const inner = saloonReflection(P, R, float(0.015), max(lamps, 0.1), skyOpen, float(0));
-
-      // Seen from inside: a faint image of the room, a soft band of glare, and the dust and smoke grime
-      // that gathers in the corners of every carriage window.
-      const frame = roundBox(vec2(P.z.sub(bayOf(P.z)), P.y.sub(2.51)), vec2(0.75, 0.47), 0.11);
-      const blot = noise(vec2(P.z.mul(1.9), P.y.mul(2.7))).g.mul(1.5).mul(noise(vec2(P.z.mul(7.1), P.y.mul(6.3))).b.add(0.45));
-      const low = smoothstep(2.46, 2.04, P.y);
-      const runs = max(noise(vec2(P.z.mul(0.37).add(P.y.mul(0.11)), P.y.mul(5.4))).b.sub(0.55), 0).mul(low).mul(0.5);
-      const grime = clamp(smoothstep(-0.19, 0.005, frame).mul(blot).mul(low.mul(0.9).add(0.55)).add(runs), 0, 1);
-      const sweep = noise(vec2(P.z.mul(0.52).add(P.y.mul(0.83)), 0.41)).r;
-      const glare = smoothstep(0.5, 0.64, sweep).mul(smoothstep(0.8, 0.64, sweep));
-      const sunLocal = normalize(modelWorldMatrixInverse.mul(vec4(U.sunDir, 0)).xyz);
-      const veil = pow(max(dot(D, sunLocal), 0), 5).mul(U.sunVisible).mul(skyOpen);
-      const dustColour = sunSky().mul(0.3).mul(skyOpen).add(U.sunColor.mul(veil).mul(0.5)).add(WARM.mul(lamps).mul(0.035));
-      const dustAlpha = grime.mul(0.2).add(veil.mul(0.035));
-      const sheenColour = sunSky().add(awaySky()).mul(0.55).mul(skyOpen).add(WARM.mul(lamps).mul(0.06));
-      const sheenAlpha = glare.mul(0.028);
-      const mirrorAlpha = rim.mul(0.55).add(0.042).add(noise(vec2(P.z.mul(0.9), P.y.mul(1.7))).g.mul(0.012));
-
-      // The table lamps stand just inside the glass, so each shows again in it as a faint, shaped twin.
-      const twin = (x) => {
-        const tl = float(x).sub(P.x).div(safe(R.x));
-        const h = P.add(R.mul(tl));
-        const dz = h.z.sub(clamp(floor(h.z.div(2.1).add(0.5)), -3, 3).mul(2.1));
-        const dy = h.y.sub(2.321);
-        const soft = abs(tl).mul(0.0022).add(0.0028);
-        const bar = (cy, halfH, halfW) => smoothstep(soft, soft.negate(), abs(dy.sub(cy)).sub(halfH))
-          .mul(smoothstep(soft, soft.negate(), abs(dz).sub(halfW)));
-        const halfWidth = mix(float(0.112), float(0.054), clamp(dy.add(0.07).div(0.14), 0, 1));
-        const body = smoothstep(soft, soft.negate(), abs(dz).sub(halfWidth)).mul(smoothstep(soft, soft.negate(), abs(dy).sub(0.07)));
-        const bulb = exp(length(vec2(dz, dy.add(0.02).mul(1.25))).mul(-30));
-        const silkLight = body.mul(sin(dz.div(halfWidth).mul(17)).mul(0.2).add(0.8)).mul(float(0.62).sub(dy.mul(2.4))).mul(0.72).add(body.mul(bulb).mul(1.1));
-        const wires = bar(0.068, 0.0045, 0.058).mul(0.75).add(bar(-0.072, 0.005, 0.117)).mul(1.25);
-        const fringe = bar(-0.09, 0.014, 0.112).mul(step(0.5, fract(dz.mul(58)))).mul(0.75);
-        const stem = bar(-0.19, 0.12, 0.008).add(bar(-0.215, 0.022, 0.024)).add(bar(-0.292, 0.008, 0.07)).mul(0.95);
-        const glow = exp(length(vec2(dz, dy.add(0.03))).mul(-12)).mul(0.14);
-        return silkLight.add(wires).add(fringe).add(stem).add(glow).mul(step(0, tl)).mul(step(abs(h.z), 7.1));
-      };
-      const twins = twin(1.16).add(twin(-1.16).mul(0.26));
-      const evening = smoothstep(0.4, 0.95, lamps).mul(skyOpen);
-      const silk = vec3(1.0, 0.58, 0.21).mul(max(lamps, 0.15).mul(1.5).add(0.2));
-      const twinAlpha = clamp(twins.mul(lamps.mul(0.007).add(0.006)), 0, 0.2);  // all but gone by day
-      // after dark the whole lit saloon stands faintly in the pane, not just the brightest things in it
-      const roomAlpha = evening.mul(0.062);
-      const blueAlpha = evening.mul(0.2);
-      const blue = U.mid.mul(0.5).add(U.zenith.mul(0.5)).mul(0.62);
-
-      const total = clamp(mirrorAlpha.add(dustAlpha).add(sheenAlpha).add(twinAlpha).add(roomAlpha).add(blueAlpha), 0, 0.9).toVar();
-      const mixed = inner.mul(mirrorAlpha.add(roomAlpha)).add(dustColour.mul(dustAlpha)).add(sheenColour.mul(sheenAlpha)).add(silk.mul(twinAlpha))
-        .add(blue.mul(blueAlpha))
-        .div(max(total, 1e-3));
-      return vec4(select(fromOutside, outer, mixed), select(fromOutside, rim.mul(0.86).add(0.13), total));
-    });
-    m.colorNode = rgba();
-    return m;
-  }
+  const clearGlass = () => createClearGlassMaterial({
+    outsideReflection, saloonReflection, roundBox, bayOf, safe, sunSky, awaySky, WARM, U, skyOpen, lamps, localCamera,
+  });
 
   // ---------------------------------------------------------------- the saloon
   const bake = attribute('bake', 'vec4');             // occlusion, sunward skylight, lamplight, leeward skylight
@@ -787,39 +613,9 @@ export function createMaterials(ctx, tex) {
   const sunPower = () => U.sunColor.mul(U.sunIntensity).mul(U.sunVisible).mul(ctx.horizonVisibility(horizon, atmosphere)).mul(skyOpen);
   const afterDark = () => smoothstep(0.35, 0.9, lamps);
 
-  /** Light that reaches a surface other than straight from the sun. */
-  const indirect = () => {
-    const sunSide = sunSky().mul(bake.y).mul(2.1);
-    const lee = awaySky().mul(bake.w).mul(2.1);
-    const lamp = WARM.mul(bake.z).mul(lampSpread).mul(0.5).mul(afterDark().mul(-0.79).add(1));
-    const bounce = sunPower().mul(vec3(1.0, 0.62, 0.46)).mul(0.021);
-    const fill = sunSky().add(awaySky()).mul(0.045).mul(skyOpen).add(vec3(0.012, 0.008, 0.006).mul(afterDark().mul(-0.55).add(1)));
-    // after dark the evening sky adds little to a lamp-lit room, or it would drown the pools under the lamps
-    return sunSide.add(lee).mul(skyOpen).mul(afterDark().mul(-0.52).add(1)).add(bounce).add(fill).mul(bake.x.mul(0.75).add(0.25))
-      .add(lamp.mul(bake.x.mul(0.5).add(0.5)));
-  };
+  const indirect = createSaloonIndirect({ bake, lampSpread, warm: WARM, sunSky, awaySky, afterDark, sunPower, skyOpen });
 
-  /** The warm pool under a table lamp: short range, thrown mostly downward by the shade. */
-  const lampPool = (P, n) => {
-    const bayZ = clamp(floor(P.z.div(2.1).add(0.5)), -3, 3).mul(2.1);
-    const one = (x) => {
-      const w = vec3(x, 2.305, bayZ).sub(P);
-      const d2 = dot(w, w);
-      const l = w.div(d2.add(1e-4).sqrt());
-      const turned = clamp(dot(n, l).mul(0.65).add(0.35), 0, 1);
-      // the open foot of the shade cuts the light off about sixty degrees from straight down: on the cloth
-      // that is a round pool with a soft edge
-      const cone = smoothstep(0.38, 0.62, l.y).mul(0.93).add(0.07);
-      // the thrown pool under the shade, and the softer glow that comes through the silk to the chairs
-      return turned.mul(cone).mul(2.6).div(d2.mul(10).add(0.16)).add(turned.mul(turned).mul(0.085).div(d2.mul(3.4).add(0.35)));
-    };
-    // the candle lamps on the pillars, between the windows
-    const pillarZ = clamp(floor(P.z.sub(1.05).div(2.1).add(0.5)), -3, 2).mul(2.1).add(1.05);
-    const s = vec3(select(P.x.greaterThanEqual(0), float(1.2), float(-1.2)), 2.99, pillarZ).sub(P);
-    const sd2 = dot(s, s);
-    const sconce = clamp(dot(n, s.div(sd2.add(1e-4).sqrt())).mul(0.5).add(0.5), 0, 1).div(sd2.mul(16).add(0.35)).mul(0.5);
-    return one(1.16).add(one(-1.16)).add(sconce);
-  };
+  const lampPool = createSaloonLampPool();
 
   const threads = noise(vec2(positionGeometry.x.add(positionGeometry.z).mul(11), positionGeometry.y.add(positionGeometry.z.mul(0.45)).mul(11))).b;
   const pile = noise(vec2(positionGeometry.z.add(positionGeometry.x.mul(0.8)).mul(2.4), positionGeometry.y.mul(3.1))).g;
@@ -987,17 +783,7 @@ export function createMaterials(ctx, tex) {
     lens.colorNode = tint.mul(lamps.mul(0.999).add(0.001)).add(glass.mul(lamps.mul(0.85).oneMinus()));
   }
 
-  function haloMaterial() {
-    const m = new THREE.SpriteNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
-    m.name = 'train-halo';
-    m.fog = false;
-    const tintU = uniform(new THREE.Color()).onObjectUpdate(({ object }, self) => self.value.copy(object.userData.haloColour));
-    const strength = per('halo', 0);
-    const r = length(uv().sub(0.5)).mul(2);
-    const f = max(exp(r.mul(r).mul(-26)).mul(1.0).add(exp(r.mul(r).mul(-5.5)).mul(0.16)).sub(0.0007), 0);
-    m.colorNode = vec4(tintU.mul(f).mul(strength), 1);
-    return m;
-  }
+  const haloMaterial = () => createHaloMaterial(per);
 
   return { shared, paint: paintMaterial(), cab: cabMaterial(), mapped: mappedGlass(), clear: clearGlass(), saloon, lens, haloMaterial, shadowOnly };
 }

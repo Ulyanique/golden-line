@@ -60,6 +60,10 @@ const PACE = [
 const HOLD_SECONDS = 70;
 
 export function createTimeOfDay({ start = 0.04, speed = 1 } = {}) {
+  // Query-string values are user-controlled; keep malformed values from poisoning every keyed
+  // lighting parameter with NaN, and bound the clock to its documented 0..1 range.
+  start = Number.isFinite(start) ? clamp(start, 0, 1) : 0.04;
+  speed = Number.isFinite(speed) && speed >= 0 ? speed : 1;
   const linear = KEYS.map((k) => {
     const out = { ...k };
     for (const name of COLOR_KEYS) out[name] = new THREE.Color(k[name]); // THREE.Color stores linear RGB

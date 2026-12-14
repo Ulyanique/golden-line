@@ -19,6 +19,8 @@ const alias = Object.fromEntries(MODULES.map((name) => {
 
 export default defineConfig({
   root: path.join(root, 'src'),
+  // Arena previews use a generated host name; allow it while binding to all interfaces.
+  server: { host: '0.0.0.0', allowedHosts: true },
   base: './',
   resolve: { alias },
   plugins: [viteSingleFile()],
